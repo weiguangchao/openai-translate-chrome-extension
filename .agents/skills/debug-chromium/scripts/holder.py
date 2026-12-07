@@ -1023,7 +1023,8 @@ class Tab:
             if not isinstance(value, dict):
                 return False
             if value.get("refused"):
-                self.fail_reason = f"YouTube refused playback: {value['refused']}"
+                self.fail_reason = (f"YouTube refused playback: {value['refused']}; no retry or flag gets past "
+                                    "this network check, so measure X or switch networks")
                 return FAIL
             problem = media_error(value) or value.get('captionError')
             if problem:

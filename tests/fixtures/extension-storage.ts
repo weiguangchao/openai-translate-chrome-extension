@@ -35,6 +35,10 @@ export function sessionStorage(stored = new Map<string, unknown>()) {
 
 export function extensionStorage(stored = new Map<string, unknown>()) {
   const listeners: Listener[] = [];
+  if (!locks)
+    throw new Error(
+      `Node ${process.version} has no Web Locks API; run tests with the Node in .nvmrc.`,
+    );
   vi.stubGlobal('indexedDB', new IDBFactory());
   vi.stubGlobal('navigator', { language: navigator.language, locks });
   return {

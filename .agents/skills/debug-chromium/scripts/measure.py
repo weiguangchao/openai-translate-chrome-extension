@@ -1,5 +1,11 @@
 #!/usr/bin/env python3
-"""Run resumable playback measurements through live.py."""
+"""Run resumable playback measurements through live.py.
+
+Start from a copy of .agents/skills/verify-chromium-performance/checks/playback-plan.json. Repeat
+--build NAME=PATH to compare builds; the runner alternates their order per case. Each run reloads,
+traces opening (since open), one seek landing (since seek) and continuous playing, then restores
+the original build. verify.py rechecks one run.json offline; report.py prints the results table.
+"""
 import argparse
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -343,7 +349,7 @@ def execute(args):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('plan', type=Path)
     parser.add_argument('--build', action='append', required=True, metavar='NAME=PATH')
     parser.add_argument('--loaded', type=Path, required=True, help='loaded extension folder')

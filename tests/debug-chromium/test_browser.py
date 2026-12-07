@@ -66,7 +66,7 @@ class Media(BrowserCase):
         """YouTube asked a flagged network to sign in, and media spent its budget with video null."""
         tab = self.open("refused", player="youtube", refuse="LOGIN_REQUIRED")
         media = self.result(self.do(tab, action="media", play=True), ok=False)
-        self.assertEqual(media["value"]["fail"], "YouTube refused playback: LOGIN_REQUIRED: Sign in")
+        self.assertTrue(media["value"]["fail"].startswith("YouTube refused playback: LOGIN_REQUIRED: Sign in; "))
         self.assertLess(media["seconds"], 10)
 
     def test_rate_holds_against_youtube_and_is_undone_on_close(self):
