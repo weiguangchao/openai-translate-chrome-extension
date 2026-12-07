@@ -4,7 +4,8 @@
 Start from a copy of .agents/skills/verify-chromium-performance/checks/playback-plan.json. Repeat
 --build NAME=PATH to compare builds; the runner alternates their order per case. Each run reloads,
 traces opening (since open), one seek landing (since seek) and continuous playing, then restores
-the original build. verify.py rechecks one run.json offline; report.py prints the results table.
+the original build. verify.py rechecks one run.json offline. The results table is printed and saved as report.md
+in the output folder; report.py OUTPUT recomputes it.
 """
 import argparse
 from contextlib import contextmanager
@@ -23,6 +24,7 @@ import time
 from urllib.parse import urlsplit
 
 import live
+import report
 from holder import validate_step
 from verify import PHASES, SCHEMA_VERSION, assess, number, trace_issues
 
@@ -345,6 +347,7 @@ def execute(args):
         finally:
             summary['restoration'] = restore(cleanup, output, loaded, manifest)
             write_json(summary_path, summary)
+            print(f"{report.write(output)}\nSaved to {output / 'report.md'}", flush=True)
         return 0 if summary['restoration']['reloadVerified'] and summary['restoration']['filesRestored'] else 1
 
 

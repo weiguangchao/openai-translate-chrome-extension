@@ -111,6 +111,12 @@ def report(output):
     return '\n'.join(lines)
 
 
+def write(output):
+    table = report(output)
+    (output / 'report.md').write_text(table + '\n')
+    return table
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('output', type=Path, help='measure.py --output folder')

@@ -115,6 +115,13 @@ class Table(unittest.TestCase):
         self.assertTrue(row.endswith('| 1.00 | 1 |'), row)
         self.assertIn('y1 attempt 1 excluded: playing: rateMismatch', text)
 
+    def test_write_saves_the_table_next_to_the_results(self):
+        cases = [case('y1', 'https://www.youtube.com/watch?v=a', 1)]
+        Output(self.root, cases).run(cases[0], trips=[1.0])
+        table = report.write(self.root)
+        self.assertEqual((self.root / 'report.md').read_text(), table + '\n')
+        self.assertIn('| YouTube | 1/1 |', table)
+
     def test_builds_and_platforms_get_separate_rows(self):
         cases = [case('y1', 'https://www.youtube.com/watch?v=a', 1), case('x1', 'https://x.com/a/status/1', 1)]
         output = Output(self.root, cases, builds=('base', 'next'))

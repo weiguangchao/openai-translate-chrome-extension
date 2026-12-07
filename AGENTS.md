@@ -4,17 +4,6 @@ Subline is a Chrome Manifest V3 extension that shows bilingual subtitles on YouT
 
 `npm run verify` runs what CI runs. ESLint, `scripts/check-*.mjs` and the tests enforce the project's rules, and their messages say what to do.
 
-## Judgment calls
-
-- Do not add a fallback, alternate format, retry, cap or cache the request did not ask for; propose it instead.
-- When an end-to-end test times out, report it instead of raising the timeout.
-- Each test contract has one owner. Take expected values from the contract, and make rejection cases reach the guard they claim to test.
-- If you name a gap you could close, such as a failing test or a skipped check, close it before you stop.
-- When the developer corrects a mistake, add the test or lint that would have caught it. Add prose here only when no check can.
-- Settings controls show a label and a control, without secondary explanatory text.
-- Run real-browser checks and measurements only when the developer asks.
-- Open a pull request only when asked. Its body states the problem, then the fix, and ends with the model and harness that did the work.
-
 ## Glossary
 
 ### Sentence

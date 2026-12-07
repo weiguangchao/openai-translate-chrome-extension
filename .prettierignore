@@ -3,3 +3,5 @@ dist
 package-lock.json
 .artifacts
 tests/verify-chromium-performance/fixtures/traces/
+tests/debug-chromium/fixtures/extension/content.js
+tests/debug-chromium/fixtures/site/watch.html
