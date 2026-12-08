@@ -38,7 +38,31 @@ const policies = [
     before: (commit) => runnerSettings(show(`${commit}^`, 'vite.config.ts')),
     after: (commit) => runnerSettings(show(commit, 'vite.config.ts')),
   },
+  {
+    what: 'end-to-end timeout',
+    file: 'e2e',
+    before: (commit) => browserTimeouts(`${commit}^`).map((where) => [where, where]),
+    after: (commit) => browserTimeouts(commit).map((where) => [where, where]),
+  },
 ];
+
+function browserTimeouts(commit) {
+  let files = [];
+  try {
+    files = git('ls-tree', '-r', '--name-only', commit, '--', 'e2e', 'playwright.config.ts')
+      .split('\n')
+      .filter((file) => /\.ts$/.test(file));
+  } catch {
+    return [];
+  }
+  return files.flatMap((file) =>
+    [
+      ...show(commit, file).matchAll(
+        /^\s*(.*?(?:test\.setTimeout\(|test\.slow\(|\btimeout\s*:).*?),?$/gm,
+      ),
+    ].map(([, line]) => `${file}: ${line.trim()}`),
+  );
+}
 
 function runnerSettings(text) {
   return text.matchAll(/^\s*((?:testTimeout|hookTimeout|maxWorkers)\s*:.*?),?$/gm);
@@ -56,6 +80,27 @@ function added(commit) {
 const base = process.argv[2] ?? git('merge-base', 'origin/main', 'HEAD');
 const head = process.argv[3] ?? 'HEAD';
 const commits = git('rev-list', '--no-merges', `${base}..${head}`).split('\n').filter(Boolean);
+const conventional =
+  /^(feat|fix|docs|chore|refactor|test|ci|perf|build|style|revert)(\([\w./-]+\))?!?: \S/;
+const evidence = /\.(png|jpe?g|gif|webp|mov|mp4)$/i;
+const allowedEvidence = /^(public|assets)\/|\/fixtures\//;
+const malformed = commits.flatMap((commit) => {
+  const subject = git('log', '-1', '--format=%s', commit);
+  const images = git('diff-tree', '--no-commit-id', '--name-only', '--diff-filter=A', '-r', commit)
+    .split('\n')
+    .filter((file) => evidence.test(file) && !allowedEvidence.test(file));
+  return [
+    ...(conventional.test(subject)
+      ? []
+      : [
+          `${commit.slice(0, 7)} "${subject}" is not a conventional commit title, e.g. "fix(web): …"`,
+        ]),
+    ...images.map(
+      (file) =>
+        `${commit.slice(0, 7)} adds ${file}; upload PR screenshots to GitHub instead of committing them`,
+    ),
+  ];
+});
 const unasked = commits.flatMap((commit) => {
   const additions = added(commit);
   if (!additions.length || /^Requested-by: .+/m.test(git('log', '-1', '--format=%B', commit)))
@@ -64,11 +109,13 @@ const unasked = commits.flatMap((commit) => {
     `${commit.slice(0, 7)} ${git('log', '-1', '--format=%s', commit)}: ${additions.join('; ')}`,
   ];
 });
+for (const line of malformed) console.error(line);
 if (unasked.length) {
   for (const line of unasked) console.error(line);
   console.error(
-    'A new tuning value, failure kind or test runner setting needs a "Requested-by: <who asked and where>" line in its commit message. If nobody asked for it, take it out and propose it instead.',
+    'A new tuning value, failure kind, test runner setting or end-to-end timeout needs a "Requested-by: <who asked and where>" line in its commit message. If nobody asked for it, take it out and propose it instead.',
   );
   process.exit(1);
 }
+if (malformed.length) process.exit(1);
 console.log(`Policy check passed: ${commits.length} commits since ${base.slice(0, 7)}.`);

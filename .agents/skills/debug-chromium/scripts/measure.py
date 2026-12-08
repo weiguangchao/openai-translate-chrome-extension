@@ -1,5 +1,12 @@
 #!/usr/bin/env python3
-"""Run resumable playback measurements through live.py."""
+"""Run resumable playback measurements through live.py.
+
+Start from a copy of .agents/skills/verify-chromium-performance/checks/playback-plan.json. Repeat
+--build NAME=PATH to compare builds; the runner alternates their order per case. Each run reloads,
+traces opening (since open), one seek landing (since seek) and continuous playing, then restores
+the original build. verify.py rechecks one run.json offline. The results table is printed and saved as report.md
+in the output folder; report.py OUTPUT recomputes it.
+"""
 import argparse
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -17,6 +24,7 @@ import time
 from urllib.parse import urlsplit
 
 import live
+import report
 from holder import validate_step
 from verify import PHASES, SCHEMA_VERSION, assess, number, trace_issues
 
@@ -304,6 +312,7 @@ def execute(args):
         cleanup = Commands(output / 'cleanup', args.session, browser)
         if args.focus:
             print('Focus: Chrome activates before traces.', flush=True)
+        reported = False
         try:
             for index, case in enumerate(plan['cases']):
                 ordered = manifest['identity']['builds'][::1 if index % 2 == 0 else -1]
@@ -339,11 +348,17 @@ def execute(args):
         finally:
             summary['restoration'] = restore(cleanup, output, loaded, manifest)
             write_json(summary_path, summary)
-        return 0 if summary['restoration']['reloadVerified'] and summary['restoration']['filesRestored'] else 1
+            try:
+                print(f"{report.write(output)}\nSaved to {output / 'report.md'}", flush=True)
+                reported = True
+            except Exception as error:
+                print(f'report.md not written: {error}', file=sys.stderr, flush=True)
+        restored = summary['restoration']['reloadVerified'] and summary['restoration']['filesRestored']
+        return 0 if restored and reported else 1
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('plan', type=Path)
     parser.add_argument('--build', action='append', required=True, metavar='NAME=PATH')
     parser.add_argument('--loaded', type=Path, required=True, help='loaded extension folder')

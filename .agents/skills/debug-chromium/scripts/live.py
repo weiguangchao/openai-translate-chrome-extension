@@ -43,8 +43,8 @@ click: selector, trusted pointer click.
 overlay: optional wait for visible source/translation without loading/error.
 requests: optional match substrings; lists URLs or waits for a match.
 trace: seconds (video/end), optional selector/save/since (open/seek).
-Needs open --trace; run enables it. See verify-chromium-performance and its
-measurement reference for marks, stats, raw/partial evidence and validity.
+Needs open --trace; run enables it. Measurements go through measure.py; verify.py states validity
+rules and report.py the results table.
 screenshot: path, JPEG for .jpg/.jpeg, otherwise PNG.
 focus: activates Chrome, takes app focus, waits up to 5 s for visibility.
 media/wait/trace fail after 20 s without playable motion; buffering waits.

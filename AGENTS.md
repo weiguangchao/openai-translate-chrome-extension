@@ -2,6 +2,8 @@
 
 Subline is a Chrome Manifest V3 extension that shows bilingual subtitles on YouTube and X. It translates existing video captions through Microsoft Translate or the user's OpenAI-compatible API and caches translations for replay. The project uses TypeScript, React, and Vite and has no backend.
 
+`npm run verify` runs what CI runs. ESLint, `scripts/check-*.mjs` and the tests enforce the project's rules, and their messages say what to do.
+
 ## Pull requests
 
 - Never make a PR unless the developer explicitly asks you to do so.
@@ -11,17 +13,13 @@ Subline is a Chrome Manifest V3 extension that shows bilingual subtitles on YouT
 - Upload PR evidence to GitHub. Never commit PR-only screenshots or other PR-only assets into the repo.
 - When babysitting: call `watch_pull_request` and end your turn. T3 Code wakes you on checks, comments, or conflicts. Do not poll or sleep. Verify each bot finding against the source, fix real ones, dismiss false positives with a written reason. Stay quiet when nothing is new. Stop when the bots are green on the latest commit.
 
-## Lessons
+## Judgment calls
 
-Before changing code, read [LESSONS.md](docs/LESSONS.md): what recent merged work got wrong and the rule that would have caught it.
-
-## Product features
-
-Read [the product feature documentation](docs/feature/README.md) for current user-facing behavior, settings, translation services, and data handling. Update it when a change alters that behavior.
-
-## Real browser verifying
-
-For user-requested real-browser performance checks, use [verify-chromium-performance](.agents/skills/verify-chromium-performance/SKILL.md). Do not start real-browser checks for unrelated code or documentation work.
+- Do not add a fallback, alternate format, retry, cap or cache the request did not ask for; propose it instead.
+- If you name a gap you could close, such as a failing test or a skipped check, close it before you stop.
+- Each test contract has one primary owner. Take expected values from the contract.
+- Settings controls show a label and a control, without secondary explanatory text.
+- Run real-browser checks and measurements only when the developer asks.
 
 ## Glossary
 
@@ -36,3 +34,7 @@ A caption is what Subline translates and shows. A sentence at or below `captionD
 ### Segment
 
 A segment is `segmentCaptions` consecutive captions, numbered from zero and recorded in traces as `seg`. It only labels the timeline and doesn't decide Provider requests: each request carries up to `translationBatchLimit` upcoming captions within `packSpanSeconds` of video, whichever segments they belong to.
+
+## Product features
+
+[The product feature documentation](docs/feature/README.md) describes current user-facing behavior, settings, translation services and data handling. Update it when a change alters that behavior.
