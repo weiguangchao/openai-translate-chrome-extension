@@ -312,6 +312,7 @@ def execute(args):
         cleanup = Commands(output / 'cleanup', args.session, browser)
         if args.focus:
             print('Focus: Chrome activates before traces.', flush=True)
+        reported = False
         try:
             for index, case in enumerate(plan['cases']):
                 ordered = manifest['identity']['builds'][::1 if index % 2 == 0 else -1]
@@ -349,9 +350,11 @@ def execute(args):
             write_json(summary_path, summary)
             try:
                 print(f"{report.write(output)}\nSaved to {output / 'report.md'}", flush=True)
+                reported = True
             except Exception as error:
                 print(f'report.md not written: {error}', file=sys.stderr, flush=True)
-        return 0 if summary['restoration']['reloadVerified'] and summary['restoration']['filesRestored'] else 1
+        restored = summary['restoration']['reloadVerified'] and summary['restoration']['filesRestored']
+        return 0 if restored and reported else 1
 
 
 def main():

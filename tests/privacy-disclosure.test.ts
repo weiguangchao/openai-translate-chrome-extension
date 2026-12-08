@@ -23,7 +23,9 @@ const disclosedInPrivacyPolicy = [
 
 const storedPaths = (value: object, prefix = ''): string[] =>
   Object.entries(value).flatMap(([key, item]) =>
-    item && typeof item === 'object' ? storedPaths(item, `${prefix}${key}.`) : [`${prefix}${key}`],
+    item && typeof item === 'object' && !Array.isArray(item) && Object.keys(item).length
+      ? storedPaths(item, `${prefix}${key}.`)
+      : [`${prefix}${key}`],
   );
 
 it('lists every stored setting the privacy policy discloses', () => {
