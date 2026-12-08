@@ -58,7 +58,7 @@ function browserTimeouts(commit) {
   return files.flatMap((file) =>
     [
       ...show(commit, file).matchAll(
-        /^\s*(.*?(?:test\.setTimeout\(|test\.slow\(|^timeout:|expect: \{ timeout:).*?),?$/gm,
+        /^\s*(.*?(?:test\.setTimeout\(|test\.slow\(|\btimeout\s*:).*?),?$/gm,
       ),
     ].map(([, line]) => `${file}: ${line.trim()}`),
   );

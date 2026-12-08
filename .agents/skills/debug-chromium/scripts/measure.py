@@ -347,7 +347,10 @@ def execute(args):
         finally:
             summary['restoration'] = restore(cleanup, output, loaded, manifest)
             write_json(summary_path, summary)
-            print(f"{report.write(output)}\nSaved to {output / 'report.md'}", flush=True)
+            try:
+                print(f"{report.write(output)}\nSaved to {output / 'report.md'}", flush=True)
+            except Exception as error:
+                print(f'report.md not written: {error}', file=sys.stderr, flush=True)
         return 0 if summary['restoration']['reloadVerified'] and summary['restoration']['filesRestored'] else 1
 
 
