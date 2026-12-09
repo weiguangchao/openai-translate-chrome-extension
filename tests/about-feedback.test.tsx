@@ -50,7 +50,7 @@ afterEach(async () => {
   document.body.innerHTML = '';
 });
 
-it('links the repository and the author on the about page', async () => {
+it('links the repository on the about page', async () => {
   await act(async () => root.render(<App />));
   const about = [...document.querySelectorAll('button')].find(
     (button) => button.textContent?.trim() === 'About',
@@ -61,7 +61,5 @@ it('links the repository and the author on the about page', async () => {
   expect(repository?.getAttribute('href')).toBe(REPOSITORY);
   expect(repository?.getAttribute('target')).toBe('_blank');
   expect(repository?.getAttribute('rel')).toBe('noreferrer');
-  expect(document.querySelector('a[aria-label="Author on X"]')?.getAttribute('href')).toBe(
-    'https://x.com/itbuxiangma',
-  );
+  expect(document.querySelector('a[href*="x.com"]')).toBeNull();
 });
