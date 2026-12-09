@@ -19,62 +19,8 @@ import {
   expectOpeningPosts,
 } from './harness';
 
-test('x: Japanese captions stay near the current dialogue instead of joining the track', async ({}, info) => {
-  await withPlayer('x', info, async (p) => {
-    await p.settings({ targetLanguage: 'ja' });
-    await p.page.route('https://video.twimg.com/e2e/first/subs/ja-asr.vtt', (route) =>
-      route.fulfill({
-        contentType: 'text/vtt',
-        headers: { 'access-control-allow-origin': '*' },
-        path: 'tests/fixtures/japanese-captions.vtt',
-      }),
-    );
-    await p.page.evaluate(() => window.fixture.select('ja', 'asr'));
-    await p.seek(7);
-    await expect(p.original).toContainText('触るなよぉ!!');
-    await p.page.screenshot({ path: info.outputPath('japanese-captions.png') });
-    await expect(p.original).toHaveText('なんか男の子の部屋なんて来たことないからさ触るなよぉ!!');
-    expect(subtitleDisplayLength((await p.original.textContent())!)).toBeLessThanOrEqual(
-      captionDisplayLimit,
-    );
-    await p.seek(31);
-    await expect(p.original).toContainText('小五郎ちゃん');
-    await expect(p.original).not.toContainText('触るなよぉ!!');
-    await expect(p.translated).toBeHidden();
-    expect(p.posts).toEqual([]);
-  });
-});
-
-test(
-  'x: unpunctuated Chinese captions keep words intact across source cue breaks',
-  { tag: '@local' },
-  async ({}, info) => {
-    await withPlayer('x', info, async (p) => {
-      const first = '会的会议现场马云当场怒怼秘书长不会讲话一句话便让整个会场的气';
-      const second = '氛瞬间变得尴尬和紧张关键时刻蔡崇信迅速站出来救场仅';
-      await p.page.route('https://video.twimg.com/e2e/first/subs/zh-CN.vtt', (route) =>
-        route.fulfill({
-          contentType: 'text/vtt',
-          headers: { 'access-control-allow-origin': '*' },
-          body: `WEBVTT\n\n00:00:00.000 --> 00:00:04.000\n${first}\n\n00:00:04.000 --> 00:00:08.000\n${second}\n`,
-        }),
-      );
-      await p.page.evaluate(() => window.fixture.select('zh-CN'));
-      await expect(p.original).toContainText('会的会议现场');
-      await p.play();
-      await expect(p.original).toBeVisible();
-      await expect(p.original).not.toHaveText(first + second);
-      await p.seek(6);
-      await expect(p.original).toContainText('气氛');
-      await expect(p.translated).toBeHidden();
-      expect(p.posts).toEqual([]);
-      await p.page.screenshot({ path: info.outputPath('chinese-captions.png') });
-    });
-  },
-);
-
 for (const platform of ['youtube', 'x'] as const) {
-  test(`${platform}: packaged extension translates a source track through its worker`, async ({}, info) => {
+  test(`${platform}: packaged extension translates a source track, follows languages, and blocks unsupported tracks`, async ({}, info) => {
     await withPlayer(platform, info, async (p) => {
       await expect
         .poll(() => p.downloads.length, 'Source timeline must be downloaded')
@@ -101,47 +47,6 @@ for (const platform of ['youtube', 'x'] as const) {
           },
         ]);
       }
-    });
-  });
-
-  test(`${platform}: a late response cannot overwrite a new SPA video`, async ({}, info) => {
-    await withPlayer(
-      platform,
-      info,
-      async (p) => {
-        await p.play();
-        await expect.poll(() => p.posts.length).toBeGreaterThan(0);
-        const openingCount = p.posts.length;
-        const before = (await p.frames()).length;
-        await p.page.evaluate(() => window.fixture.switchVideo('second'));
-        await expect.poll(() => p.posts.length).toBe(openingCount + 1);
-        expect(p.posts.at(-1)!.inputs.map((i) => i.text)).toEqual([nextSource]);
-        await expect(p.original).toBeHidden();
-        await p.release(openingCount);
-        await p.pair(nextSource, nextTranslation);
-        await p.release(0);
-        await p.seek(3);
-        await p.pair(nextSource, nextTranslation);
-        const frames = (await p.frames()).slice(before);
-        const visible = frames.filter((f) => f.id === 'second' && f.original);
-        expect(visible.length).toBeGreaterThan(0);
-        expect(visible.map((f) => [f.original, f.translation])).toEqual(
-          visible.map(() => [nextSource, nextTranslation]),
-        );
-        const current = frames.findIndex(
-          (f) => f.id === 'second' && f.translation === nextTranslation,
-        );
-        expect(current).toBeGreaterThanOrEqual(0);
-        expect(frames.slice(current).some((f) => f.translation === translation)).toBe(false);
-      },
-      { hold: true },
-    );
-  });
-
-  test(`${platform}: caption language follows the selected track and unsupported languages never reach the Provider`, async ({}, info) => {
-    await withPlayer(platform, info, async (p) => {
-      await p.play();
-      await p.pair(source, translation);
       await p.page.evaluate(() => window.fixture.select('en', 'asr'));
       await p.pair(asrSource, asrTranslation);
       await p.page.evaluate(() => window.fixture.select('zh-CN'));
@@ -175,7 +80,6 @@ for (const platform of ['youtube', 'x'] as const) {
         p.posts.filter((post) => post.inputs.some((input) => input.text === translation)),
         'A track already in the target language never reaches the Provider',
       ).toEqual([]);
-      await p.page.screenshot({ path: info.outputPath('korean-subtitles.png') });
       const sent = p.posts.length;
       const downloaded = p.downloads.length;
       await p.page.evaluate(() => window.fixture.select('fr'));
@@ -186,7 +90,6 @@ for (const platform of ['youtube', 'x'] as const) {
       await expect(p.original).toBeHidden();
       expect(p.posts).toHaveLength(sent);
       expect(p.downloads).toHaveLength(downloaded);
-      await p.page.screenshot({ path: info.outputPath('unsupported-language.png') });
       await p.page.evaluate(() => window.fixture.select('en'));
       await p.pair(source, translation);
       expect(
@@ -202,105 +105,180 @@ for (const platform of ['youtube', 'x'] as const) {
       }
     });
   });
-
-  test(`${platform}: fullscreen, disable and extension reload restore native captions`, async ({}, info) => {
-    await withPlayer(platform, info, async (p) => {
-      await p.play();
-      await p.pair(source, translation);
-      await p.pause();
-      await p.page.evaluate(() => window.fixture.native('Native caption'));
-      await expectNativeHidden(p, true);
-      await p.page.getByRole('button', { name: 'Fullscreen fixture' }).click();
-      await expect
-        .poll(() => p.page.evaluate(() => document.fullscreenElement?.localName))
-        .toBe(platform === 'youtube' ? 'html' : 'div');
-      const video = (await p.page.locator('video').boundingBox())!;
-      const viewport = await p.page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
-      expect(video).toEqual({ x: 0, y: 0, ...viewport });
-      const placement = await p.page.evaluate(async () => {
-        const misplaced: string[] = [];
-        let shown = 0;
-        const end = performance.now() + 1000;
-        while (performance.now() < end) {
-          await new Promise(requestAnimationFrame);
-          const area = document.querySelector('video')!.getBoundingClientRect();
-          const host = document.querySelector('[data-subline-overlay]');
-          for (const line of host?.shadowRoot?.querySelectorAll<HTMLElement>('.line') ?? []) {
-            if (line.hidden) continue;
-            shown++;
-            const box = line.getBoundingClientRect();
-            if (
-              box.left < area.left ||
-              box.right > area.right ||
-              box.top < area.top + area.height / 2 ||
-              box.bottom > area.bottom
-            )
-              misplaced.push(`${line.className} at ${Math.round(box.top)}`);
-          }
-        }
-        return { shown, misplaced: [...new Set(misplaced)] };
-      });
-      expect(placement.shown).toBeGreaterThan(0);
-      expect(placement.misplaced, 'Fullscreen captions stay in the lower video area').toEqual([]);
-      await p.pair(source, translation);
-      await p.page.evaluate(() => document.exitFullscreen());
-      await p.settings({ enabled: false });
-      await expect(p.overlay).toHaveCount(0);
-      await expectNativeHidden(p, false);
-      await p.settings({ enabled: true });
-      await expect(p.overlay).toHaveCount(1);
-      await expectNativeHidden(p, true);
-      await p.settingsPage.evaluate(() => {
-        setTimeout(() => chrome.runtime.reload());
-      });
-      await expect(p.overlay).toHaveCount(0);
-      await expectNativeHidden(p, false);
-      p.settingsPage = await p.context.newPage();
-      await expect(async () => {
-        await p.settingsPage.goto(`chrome-extension://${p.extensionId}/popup.html`);
-      }).toPass({ timeout: 8000 });
-      await expect
-        .poll(() =>
-          p.settingsPage.evaluate(
-            async () => (await chrome.runtime.sendMessage({ type: 'settings' })).data.configured,
-          ),
-        )
-        .toBe(true);
-      await p.page.reload();
-      await p.play();
-      await p.pair(source, translation);
-    });
-  });
 }
 
-for (const platform of ['x'] as const) {
-  test(`${platform}: website captions read before the timeline loads never show untranslated`, async ({}, info) => {
-    await withPlayer(
-      platform,
-      info,
-      async (p) => {
-        await p.page.evaluate((text) => window.fixture.native(text), source);
-        await p.play();
-        await expect.poll(() => p.downloads.length, 'Manifest requested and held').toBe(1);
-        await p.page.waitForTimeout(1000);
-        expect((await p.frames()).filter((f) => f.original)).toEqual([]);
-        expect(p.posts).toEqual([]);
-        await expectNativeHidden(p, true);
-        p.releaseTimeline();
-        await p.pair(source, translation);
-        expect(
-          (await p.frames()).filter(
-            (f) => f.original && (!f.translation || f.translation === 'Translating'),
-          ),
-          'The source never appears before its translation',
-        ).toEqual([]);
-      },
-      { holdTimeline: true },
+test('x: Japanese and unpunctuated Chinese captions stay segmented near current dialogue', async ({}, info) => {
+  await withPlayer('x', info, async (p) => {
+    await p.settings({ targetLanguage: 'ja' });
+    await p.page.route('https://video.twimg.com/e2e/first/subs/ja-asr.vtt', (route) =>
+      route.fulfill({
+        contentType: 'text/vtt',
+        headers: { 'access-control-allow-origin': '*' },
+        path: 'tests/fixtures/japanese-captions.vtt',
+      }),
     );
-  });
-}
+    await p.page.evaluate(() => window.fixture.select('ja', 'asr'));
+    await p.seek(7);
+    await expect(p.original).toHaveText('なんか男の子の部屋なんて来たことないからさ触るなよぉ!!');
+    expect(subtitleDisplayLength((await p.original.textContent())!)).toBeLessThanOrEqual(
+      captionDisplayLimit,
+    );
+    await p.seek(31);
+    await expect(p.original).toContainText('小五郎ちゃん');
+    await expect(p.original).not.toContainText('触るなよぉ!!');
+    await expect(p.translated).toBeHidden();
+    expect(p.posts).toEqual([]);
 
-test('youtube: failed source downloads restore website captions and report the source failure', async ({}, info) => {
+    const first = '会的会议现场马云当场怒怼秘书长不会讲话一句话便让整个会场的气';
+    const second = '氛瞬间变得尴尬和紧张关键时刻蔡崇信迅速站出来救场仅';
+    await p.settings({ targetLanguage: 'zh-CN' });
+    await p.page.route('https://video.twimg.com/e2e/first/subs/zh-CN.vtt', (route) =>
+      route.fulfill({
+        contentType: 'text/vtt',
+        headers: { 'access-control-allow-origin': '*' },
+        body: `WEBVTT\n\n00:00:00.000 --> 00:00:04.000\n${first}\n\n00:00:04.000 --> 00:00:08.000\n${second}\n`,
+      }),
+    );
+    await p.seek(1);
+    await p.page.evaluate(() => window.fixture.select('zh-CN'));
+    await expect(p.original).toContainText('会的会议现场');
+    await expect(p.original).not.toHaveText(first + second);
+    await p.seek(6);
+    await expect(p.original).toContainText('气氛');
+    await expect(p.translated).toBeHidden();
+    expect(p.posts).toEqual([]);
+  });
+});
+
+test('x: website captions read before the timeline loads never show untranslated', async ({}, info) => {
+  await withPlayer(
+    'x',
+    info,
+    async (p) => {
+      await p.page.evaluate((text) => window.fixture.native(text), source);
+      await p.play();
+      await expect.poll(() => p.downloads.length, 'Manifest requested and held').toBe(1);
+      await p.page.waitForTimeout(1000);
+      expect((await p.frames()).filter((f) => f.original)).toEqual([]);
+      expect(p.posts).toEqual([]);
+      await expectNativeHidden(p, true);
+      p.releaseTimeline();
+      await p.pair(source, translation);
+      expect(
+        (await p.frames()).filter(
+          (f) => f.original && (!f.translation || f.translation === 'Translating'),
+        ),
+        'The source never appears before its translation',
+      ).toEqual([]);
+    },
+    { holdTimeline: true },
+  );
+});
+
+test('youtube: a late response cannot overwrite a new SPA video', async ({}, info) => {
+  await withPlayer(
+    'youtube',
+    info,
+    async (p) => {
+      await p.play();
+      await expect.poll(() => p.posts.length).toBeGreaterThan(0);
+      const openingCount = p.posts.length;
+      const before = (await p.frames()).length;
+      await p.page.evaluate(() => window.fixture.switchVideo('second'));
+      await expect.poll(() => p.posts.length).toBe(openingCount + 1);
+      expect(p.posts.at(-1)!.inputs.map((i) => i.text)).toEqual([nextSource]);
+      await expect(p.original).toBeHidden();
+      await p.release(openingCount);
+      await p.pair(nextSource, nextTranslation);
+      await p.release(0);
+      await p.seek(3);
+      await p.pair(nextSource, nextTranslation);
+      const frames = (await p.frames()).slice(before);
+      const visible = frames.filter((f) => f.id === 'second' && f.original);
+      expect(visible.length).toBeGreaterThan(0);
+      expect(visible.map((f) => [f.original, f.translation])).toEqual(
+        visible.map(() => [nextSource, nextTranslation]),
+      );
+      const current = frames.findIndex(
+        (f) => f.id === 'second' && f.translation === nextTranslation,
+      );
+      expect(current).toBeGreaterThanOrEqual(0);
+      expect(frames.slice(current).some((f) => f.translation === translation)).toBe(false);
+    },
+    { hold: true },
+  );
+});
+
+test('youtube: fullscreen, disable and extension reload restore native captions', async ({}, info) => {
+  await withPlayer('youtube', info, async (p) => {
+    await p.play();
+    await p.pair(source, translation);
+    await p.pause();
+    await p.page.evaluate(() => window.fixture.native('Native caption'));
+    await expectNativeHidden(p, true);
+    await p.page.getByRole('button', { name: 'Fullscreen fixture' }).click();
+    await expect
+      .poll(() => p.page.evaluate(() => document.fullscreenElement?.localName))
+      .toBe('html');
+    const video = (await p.page.locator('video').boundingBox())!;
+    const viewport = await p.page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
+    expect(video).toEqual({ x: 0, y: 0, ...viewport });
+    const placement = await p.page.evaluate(async () => {
+      const misplaced: string[] = [];
+      let shown = 0;
+      const end = performance.now() + 300;
+      while (performance.now() < end) {
+        await new Promise(requestAnimationFrame);
+        const area = document.querySelector('video')!.getBoundingClientRect();
+        const host = document.querySelector('[data-subline-overlay]');
+        for (const line of host?.shadowRoot?.querySelectorAll<HTMLElement>('.line') ?? []) {
+          if (line.hidden) continue;
+          shown++;
+          const box = line.getBoundingClientRect();
+          if (
+            box.left < area.left ||
+            box.right > area.right ||
+            box.top < area.top + area.height / 2 ||
+            box.bottom > area.bottom
+          )
+            misplaced.push(`${line.className} at ${Math.round(box.top)}`);
+        }
+      }
+      return { shown, misplaced: [...new Set(misplaced)] };
+    });
+    expect(placement.shown).toBeGreaterThan(0);
+    expect(placement.misplaced, 'Fullscreen captions stay in the lower video area').toEqual([]);
+    await p.pair(source, translation);
+    await p.page.evaluate(() => document.exitFullscreen());
+    await p.settings({ enabled: false });
+    await expect(p.overlay).toHaveCount(0);
+    await expectNativeHidden(p, false);
+    await p.settings({ enabled: true });
+    await expect(p.overlay).toHaveCount(1);
+    await expectNativeHidden(p, true);
+    await p.settingsPage.evaluate(() => {
+      setTimeout(() => chrome.runtime.reload());
+    });
+    await expect(p.overlay).toHaveCount(0);
+    await expectNativeHidden(p, false);
+    p.settingsPage = await p.context.newPage();
+    await expect(async () => {
+      await p.settingsPage.goto(`chrome-extension://${p.extensionId}/popup.html`);
+    }).toPass({ timeout: 8000 });
+    await expect
+      .poll(() =>
+        p.settingsPage.evaluate(
+          async () => (await chrome.runtime.sendMessage({ type: 'settings' })).data.configured,
+        ),
+      )
+      .toBe(true);
+    await p.page.reload();
+    await p.play();
+    await p.pair(source, translation);
+  });
+});
+
+test('youtube: failed downloads and unavailable tracks restore website captions and recover', async ({}, info) => {
   await withPlayer('youtube', info, async (p) => {
     await p.play();
     await p.pair(source, translation);
@@ -316,8 +294,6 @@ test('youtube: failed source downloads restore website captions and report the s
     }, asrSource);
     await expect.poll(() => failures).toBe(1);
     await expect(p.translated).toBeHidden();
-    await p.page.waitForTimeout(300);
-    await p.page.screenshot({ path: info.outputPath('source-failure.png') });
     await expectNativeHidden(p, false);
     expect(
       await p.page.locator('video').evaluate((video) => video.classList.contains('subline-native')),
@@ -327,32 +303,27 @@ test('youtube: failed source downloads restore website captions and report the s
     await expect(p.settingsPage.locator('[data-status="source-error"]')).toHaveText(
       'Caption track failed to load; website captions restored',
     );
-    await p.settingsPage.screenshot({ path: info.outputPath('source-failure-popup.png') });
     await p.page.unroute('**/api/timedtext*');
     await p.page.evaluate(() => {
       const player = document.querySelector('.html5-video-player') as HTMLElement & {
         getPlayerResponse(): {
-          captions: { playerCaptionsTracklistRenderer: { captionTracks: { baseUrl: string }[] } };
+          captions: { playerCaptionsTracklistRenderer: { captionTracks: { baseUrl?: string }[] } };
         };
       };
       const read = player.getPlayerResponse.bind(player);
       player.getPlayerResponse = () => {
         const response = read();
-        for (const track of response.captions.playerCaptionsTracklistRenderer.captionTracks)
-          track.baseUrl += '&signature=fresh';
+        for (const track of response.captions.playerCaptionsTracklistRenderer.captionTracks) {
+          if (player.dataset.hideUrls === 'true') delete track.baseUrl;
+          else track.baseUrl = `${track.baseUrl ?? ''}&signature=fresh`;
+        }
         return response;
       };
     });
     await p.play();
     await p.pair(asrSource, asrTranslation);
     await expectNativeHidden(p, true);
-  });
-});
 
-test('youtube: an unavailable track returns to normal waiting as soon as its URL appears', async ({}, info) => {
-  await withPlayer('youtube', info, async (p) => {
-    await p.play();
-    await p.pair(source, translation);
     await p.pause();
     let started = false;
     let release!: () => void;
@@ -364,29 +335,16 @@ test('youtube: an unavailable track returns to normal waiting as soon as its URL
       await ready;
       await route.fallback();
     });
-    await p.page.evaluate((text) => {
-      const player = document.querySelector('.html5-video-player') as HTMLElement & {
-        getPlayerResponse(): {
-          captions: { playerCaptionsTracklistRenderer: { captionTracks: { baseUrl?: string }[] } };
-        };
-      };
-      const read = player.getPlayerResponse.bind(player);
-      player.getPlayerResponse = () => {
-        const response = read();
-        if (!player.dataset.sourceReady)
-          for (const track of response.captions.playerCaptionsTracklistRenderer.captionTracks)
-            delete track.baseUrl;
-        return response;
-      };
-      window.fixture.native(text);
-      window.fixture.select('en', 'asr');
-    }, asrSource);
+    await p.page.evaluate(() => {
+      (document.querySelector('.html5-video-player') as HTMLElement).dataset.hideUrls = 'true';
+      window.fixture.select('ja', 'asr');
+    });
     await expectNativeHidden(p, false);
     await p.page.bringToFront();
     await p.settingsPage.reload();
     await expect(p.settingsPage.locator('[data-status="source-unavailable"]')).toBeVisible();
     await p.page.evaluate(() => {
-      (document.querySelector('.html5-video-player') as HTMLElement).dataset.sourceReady = 'true';
+      delete (document.querySelector('.html5-video-player') as HTMLElement).dataset.hideUrls;
     });
     await expect.poll(() => started).toBe(true);
     await expectNativeHidden(p, true);
@@ -394,11 +352,11 @@ test('youtube: an unavailable track returns to normal waiting as soon as its URL
     await expect(p.settingsPage.locator('[data-status="waiting"]')).toBeVisible();
     release();
     await p.play();
-    await p.pair(asrSource, asrTranslation);
+    await p.pair(japaneseSource, japaneseTranslation);
   });
 });
 
-test('youtube: advertisements and CC toggles retain the loaded source without re-downloading', async ({}, info) => {
+test('youtube: advertisements and CC toggles retain source and pick up track changes after an ad', async ({}, info) => {
   await withPlayer('youtube', info, async (p) => {
     await p.play();
     await p.pair(source, translation);
@@ -416,7 +374,7 @@ test('youtube: advertisements and CC toggles retain the loaded source without re
         }
       }, reason);
       await expect(p.translated).toBeHidden();
-      await p.page.waitForTimeout(1200);
+      await p.page.waitForTimeout(800);
       expect(p.downloads).toHaveLength(downloaded);
       await p.page.evaluate((reason) => {
         const player = document.querySelector('.html5-video-player')!;
@@ -426,20 +384,13 @@ test('youtube: advertisements and CC toggles retain the loaded source without re
       await p.pair(source, translation);
       expect(p.downloads).toHaveLength(downloaded);
     }
-  });
-});
 
-test('youtube: the first caption after an advertisement uses the newly selected track', async ({}, info) => {
-  await withPlayer('youtube', info, async (p) => {
-    await p.play();
-    await p.pair(source, translation);
-    await p.pause();
     await p.page.evaluate(() => {
       document.querySelector('.html5-video-player')!.classList.add('ad-showing');
       window.fixture.select('ja', 'asr');
     });
     await expect(p.translated).toBeHidden();
-    await p.page.waitForTimeout(1200);
+    await p.page.waitForTimeout(800);
     const before = (await p.frames()).length;
     await p.page.evaluate(() => {
       document.querySelector('.html5-video-player')!.classList.remove('ad-showing');

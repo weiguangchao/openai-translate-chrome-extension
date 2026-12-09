@@ -65,16 +65,19 @@ const lines = () =>
       .shadowRoot!.querySelectorAll<HTMLElement>('.line'),
   ].map((line) => (line.hidden ? null : line.textContent));
 
-it.each<{ failure: TranslateFailure; text: string }>([
-  { failure: { kind: 'timeout' }, text: 'Request timed out' },
-  { failure: { kind: 'unsupported-language' }, text: 'Unsupported subtitle language' },
-  { failure: { kind: 'http', status: 401, message: 'Invalid key.' }, text: 'Invalid key.' },
-  { failure: { kind: 'http', status: 429, message: 'Rate limited.' }, text: 'Rate limited.' },
-  { failure: { kind: 'http', status: 500, message: 'Provider failed.' }, text: 'Provider failed.' },
-  { failure: { kind: 'error', message: 'Invalid response.' }, text: 'Invalid response.' },
-])(
-  'shows only the error text for $failure without its source or a prefix',
-  async ({ failure, text }) => {
+it('shows only the error text for every failure kind without its source or a prefix', async () => {
+  for (const { failure, text } of [
+    { failure: { kind: 'timeout' }, text: 'Request timed out' },
+    { failure: { kind: 'unsupported-language' }, text: 'Unsupported subtitle language' },
+    { failure: { kind: 'http', status: 401, message: 'Invalid key.' }, text: 'Invalid key.' },
+    { failure: { kind: 'http', status: 429, message: 'Rate limited.' }, text: 'Rate limited.' },
+    {
+      failure: { kind: 'http', status: 500, message: 'Provider failed.' },
+      text: 'Provider failed.',
+    },
+    { failure: { kind: 'error', message: 'Invalid response.' }, text: 'Invalid response.' },
+  ] satisfies { failure: TranslateFailure; text: string }[]) {
+    controller?.destroy();
     sendMessage.mockImplementation(async (message) =>
       message.type === 'translate' ? { ok: false, failure } : { ok: true, data: null },
     );
@@ -89,9 +92,9 @@ it.each<{ failure: TranslateFailure; text: string }>([
       publicSettings({ ...consentedSettings, apiKey: 'key', model: 'model' }),
     );
     await vi.advanceTimersByTimeAsync(450);
-    expect(lines()).toEqual([null, text]);
-  },
-);
+    expect(lines(), failure.kind).toEqual([null, text]);
+  }
+});
 
 it('releases a DOM-only consumer when the controller is destroyed', async () => {
   source = {
@@ -311,9 +314,10 @@ it('shows only the translation when translation-only is on and switches in place
   expect(lines()).toEqual(['DOM caption', '译文 DOM caption']);
 });
 
-it.each(['translation', 'source'])(
-  'discards a late cached response after the %s identity changes',
-  async (change) => {
+it('discards a late cached response after translation or source identity changes', async () => {
+  for (const change of ['translation', 'source'] as const) {
+    controller?.destroy();
+    sendMessage.mockClear();
     const settings = { ...consentedSettings, apiKey: 'key', model: 'model' };
     const replies: ((value: Reply<string | null>) => void)[] = [];
     sendMessage.mockImplementation((message) =>
@@ -353,8 +357,8 @@ it.each(['translation', 'source'])(
     expect(sendMessage.mock.calls.filter(([message]) => message.type === 'translate')).toHaveLength(
       2,
     );
-  },
-);
+  }
+});
 
 it('retries a paused cache lookup invalidated by a later seek event', async () => {
   const replies: ((value: Reply<string | null>) => void)[] = [];
@@ -549,9 +553,10 @@ it('shows only the source when the translation copies it and does not ask again'
   );
 });
 
-it.each([false, true])(
-  'shows a caption already in the target language without asking the Provider (translation-only %s)',
-  async (translationOnly) => {
+it('shows a caption already in the target language without asking the Provider in either display mode', async () => {
+  for (const translationOnly of [false, true]) {
+    controller?.destroy();
+    sendMessage.mockClear();
     source = {
       kind: 'timeline',
       language: 'zh-Hans',
@@ -576,8 +581,8 @@ it.each([false, true])(
     await vi.advanceTimersByTimeAsync(450);
     expect(lines()).toEqual(['已经是中文。', null]);
     expect(sendMessage).not.toHaveBeenCalled();
-  },
-);
+  }
+});
 
 it('keeps ready captions when the playback rate changes and plans at the new rate', async () => {
   source = {

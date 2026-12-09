@@ -22,10 +22,9 @@ async function openStorage(previous?: Map<string, unknown>) {
   return { stored, ...(await import('../src/shared/storage')) };
 }
 
-it.each(['original', 'translation'] as const)(
-  'reads malformed %s styles using defaults without losing other settings',
-  async (kind) => {
-    const { stored, loadSettings } = await openStorage();
+it('reads malformed original and translation styles using defaults without losing other settings', async () => {
+  const { stored, loadSettings } = await openStorage();
+  for (const kind of ['original', 'translation'] as const) {
     for (const style of [
       { color: ['#123456'] },
       { color: { toString: null } },
@@ -42,8 +41,8 @@ it.each(['original', 'translation'] as const)(
       model: 'kept-model',
       [kind]: style,
     });
-  },
-);
+  }
+});
 
 it('stores the API key encrypted and reads it back in a new extension context', async () => {
   const { stored, saveSettings } = await openStorage();
@@ -112,9 +111,8 @@ it('defaults a fresh install to an unconfigured OpenAI-compatible service', asyn
   ).toBe(false);
 });
 
-it.each(['plaintext', 'encrypted'] as const)(
-  'preserves legacy OpenAI configuration with a %s key across saves',
-  async (kind) => {
+it('preserves legacy OpenAI configuration with plaintext or encrypted keys across saves', async () => {
+  for (const kind of ['plaintext', 'encrypted'] as const) {
     const storage = await openStorage();
     const configured: Settings = {
       ...saved,
@@ -137,8 +135,8 @@ it.each(['plaintext', 'encrypted'] as const)(
       providerConsent: configured.providerConsent,
     });
     expect(JSON.stringify([...storage.stored])).not.toContain(saved.apiKey);
-  },
-);
+  }
+});
 
 it('moves settings saved with Microsoft selected to the OpenAI-compatible service', async () => {
   const { loadSettings, saveSettings } = await openStorage();

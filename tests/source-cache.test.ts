@@ -26,13 +26,12 @@ it('keeps one completed source across reader restarts and credential changes, un
   expect(read).toHaveBeenCalledTimes(2);
 });
 
-it.each([
-  ['other-video', 'track', 'en'],
-  ['video', 'other-track', 'en'],
-  ['video', 'track', 'zh-TW'],
-])(
-  'replaces the source and ignores late downloads when identity changes to %s/%s/%s',
-  async (video, track, language) => {
+it('replaces the source and ignores late downloads when video, track, or language identity changes', async () => {
+  for (const [video, track, language] of [
+    ['other-video', 'track', 'en'],
+    ['video', 'other-track', 'en'],
+    ['video', 'track', 'zh-TW'],
+  ]) {
     const cache = new SourceCache(vi.fn());
     let finish!: (value: TimedCue[]) => void;
     let oldSignal!: AbortSignal;
@@ -52,8 +51,8 @@ it.each([
     finish(cues);
     await flush();
     expect(cache.state.source).toBe(next);
-  },
-);
+  }
+});
 
 it('retries failures with fresh credentials immediately, without waiting for the old backoff', async () => {
   const cache = new SourceCache(vi.fn());

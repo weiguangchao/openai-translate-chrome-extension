@@ -35,26 +35,31 @@ afterEach(() => {
 const localHttpProviders = ['http://localhost:11434/api/v1', 'http://127.0.0.1:59271/v1'];
 
 describe('OpenAI-compatible provider contract', () => {
-  it.each([
-    ...localHttpProviders.map((baseUrl) => ({ baseUrl, accepted: true })),
-    ...[
-      'ftp://provider.example/v1',
-      'file:///v1',
-      'https://provider.example/v1?token=oops',
-      'https://user:password@provider.example/v1',
-      'https://provider.example/v1/chat/completions',
-      'http://provider.example:8080/api/v1',
-      'http://192.168.1.10:11434/v1',
-      'http://localhost.provider.example/v1',
-    ].map((baseUrl) => ({ baseUrl, accepted: false })),
-  ])(
-    'sends credentials to $baseUrl only when it is accepted: $accepted',
-    async ({ baseUrl, accepted }) => {
+  it('validates Base URLs and restricts plain HTTP host permissions to localhost/127.0.0.1', async () => {
+    expect(
+      manifest.optional_host_permissions.filter((origin) => origin.startsWith('http:')),
+    ).toEqual(localHttpProviders.map((baseUrl) => `http://${new URL(baseUrl).hostname}/*`));
+    for (const [baseUrl, accepted] of [
+      ...localHttpProviders.map((url) => [url, true] as const),
+      ...[
+        'ftp://provider.example/v1',
+        'file:///v1',
+        'https://provider.example/v1?token=oops',
+        'https://user:password@provider.example/v1',
+        'https://provider.example/v1/chat/completions',
+        'http://provider.example:8080/api/v1',
+        'http://192.168.1.10:11434/v1',
+        'http://localhost.provider.example/v1',
+      ].map((url) => [url, false] as const),
+    ]) {
       const fetch = vi.fn().mockResolvedValue(Response.json({ data: [{ id: 'subtitle-model' }] }));
       vi.stubGlobal('fetch', fetch);
       const models = fetchModels({ ...config(), baseUrl, model: '' });
-      await expect(models.catch(() => null)).resolves.toEqual(accepted ? ['subtitle-model'] : null);
-      expect(fetch.mock.calls).toEqual(
+      await expect(
+        models.catch(() => null),
+        baseUrl,
+      ).resolves.toEqual(accepted ? ['subtitle-model'] : null);
+      expect(fetch.mock.calls, baseUrl).toEqual(
         accepted
           ? [
               [
@@ -67,15 +72,18 @@ describe('OpenAI-compatible provider contract', () => {
             ]
           : [],
       );
-    },
-  );
+    }
+  });
 
-  it('fetches and deduplicates model IDs, falling back to /model only when /models is unavailable', async () => {
+  it('fetches and deduplicates model IDs with /model fallback, and reports auth errors safely', async () => {
     const fetch = vi
       .fn()
       .mockResolvedValueOnce(new Response('', { status: 404 }))
       .mockResolvedValueOnce(
         Response.json({ data: [{ id: 'model-b' }, { id: 'model-a' }, { id: 'model-a' }, {}] }),
+      )
+      .mockResolvedValueOnce(
+        Response.json({ error: { message: 'Your private-test-key is invalid' } }, { status: 401 }),
       );
     vi.stubGlobal('fetch', fetch);
     await expect(fetchModels(config())).resolves.toEqual(['model-a', 'model-b']);
@@ -84,48 +92,39 @@ describe('OpenAI-compatible provider contract', () => {
       'https://provider.example/api/v1/model',
     ]);
     expect(fetch.mock.calls[1][1].headers.Authorization).toBe('Bearer private-test-key');
-  });
-
-  it('reports an authentication error without retrying or exposing provider error bodies', async () => {
-    const fetch = vi
-      .fn()
-      .mockResolvedValue(
-        Response.json({ error: { message: 'Your private-test-key is invalid' } }, { status: 401 }),
-      );
-    vi.stubGlobal('fetch', fetch);
     await expect(fetchModels(config())).rejects.toThrow('The API Key is invalid or expired.');
-    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(fetch).toHaveBeenCalledTimes(3);
   });
 
-  it.each([
-    {
-      name: 'translate',
-      send: (text: string) => translate(config(), text),
-      reply: '  保留字幕中的变量。  ',
-      result: '保留字幕中的变量。',
-      instructions: /^You are a professional native Simplified Chinese translator\./,
-      titled: false,
-      user: (text: string) => `Translate to Simplified Chinese:\n\n${text}`,
-    },
-    {
-      name: 'translateCaptionBatch',
-      send: (text: string) => translateCaptionBatch(config(), [text]),
-      reply: '[[p0]]\n保留字幕中的变量。',
-      result: ['保留字幕中的变量。'],
-      instructions:
-        /^You are a professional native Simplified Chinese translator\.[\s\S]*Video title/,
-      titled: true,
-      user: (text: string) => `Translate to Simplified Chinese:\n\n[[p0]]\n${text}\n[[source_end]]`,
-    },
-  ])(
-    '$name sends one chat completion with the translation instructions and literal content',
-    async ({ send, reply, result, instructions, titled, user }) => {
+  it('frames translate and translateCaptionBatch chat completions with literal content', async () => {
+    for (const row of [
+      {
+        name: 'translate',
+        send: (text: string) => translate(config(), text),
+        reply: '  保留字幕中的变量。  ',
+        result: '保留字幕中的变量。',
+        instructions: /^You are a professional native Simplified Chinese translator\./,
+        titled: false,
+        user: (text: string) => `Translate to Simplified Chinese:\n\n${text}`,
+      },
+      {
+        name: 'translateCaptionBatch',
+        send: (text: string) => translateCaptionBatch(config(), [text]),
+        reply: '[[p0]]\n保留字幕中的变量。',
+        result: ['保留字幕中的变量。'],
+        instructions:
+          /^You are a professional native Simplified Chinese translator\.[\s\S]*Video title/,
+        titled: true,
+        user: (text: string) =>
+          `Translate to Simplified Chinese:\n\n[[p0]]\n${text}\n[[source_end]]`,
+      },
+    ]) {
       const fetch = vi
         .fn()
-        .mockResolvedValue(Response.json({ choices: [{ message: { content: reply } }] }));
+        .mockResolvedValue(Response.json({ choices: [{ message: { content: row.reply } }] }));
       vi.stubGlobal('fetch', fetch);
       const text = 'Keep {{target_language}} and $& literal.\nSecond "quoted" line.';
-      await expect(send(text)).resolves.toEqual(result);
+      await expect(row.send(text), row.name).resolves.toEqual(row.result);
       expect(fetch).toHaveBeenCalledTimes(1);
       const [url, init] = fetch.mock.calls[0];
       expect(url).toBe('https://provider.example/api/v1/chat/completions');
@@ -136,10 +135,10 @@ describe('OpenAI-compatible provider contract', () => {
       expect(body.model).toBe('subtitle-model');
       expect(body.messages[0]).toEqual({
         role: 'system',
-        content: expect.stringMatching(instructions),
+        content: expect.stringMatching(row.instructions),
       });
-      expect(body.messages[0].content.includes('titled')).toBe(titled);
-      expect(body.messages[1]).toEqual({ role: 'user', content: user(text) });
+      expect(body.messages[0].content.includes('titled')).toBe(row.titled);
+      expect(body.messages[1]).toEqual({ role: 'user', content: row.user(text) });
       expect(body).not.toHaveProperty('prompt');
       expect(body).not.toHaveProperty('response_format');
       expect(body.stream).toBe(false);
@@ -147,10 +146,10 @@ describe('OpenAI-compatible provider contract', () => {
       expect(body).not.toHaveProperty('reasoning_effort');
       expect(body.temperature).toBe(0);
       expect(body.thinking).toEqual({ type: 'disabled' });
-    },
-  );
+    }
+  });
 
-  it('refuses a batch larger than the caption limit before contacting the provider', async () => {
+  it('refuses oversized batches before network and reports HTTP failures without retrying', async () => {
     const fetch = vi.fn();
     vi.stubGlobal('fetch', fetch);
     await expect(
@@ -160,20 +159,21 @@ describe('OpenAI-compatible provider contract', () => {
       ),
     ).rejects.toThrow();
     expect(fetch).not.toHaveBeenCalled();
-  });
 
-  it.each([400, 401, 422, 429, 500])(
-    'reports HTTP %s without retrying either translation request',
-    async (status) => {
-      const fetch = vi.fn().mockImplementation(async () => new Response('', { status }));
-      vi.stubGlobal('fetch', fetch);
+    for (const status of [400, 401, 422, 429, 500]) {
+      const fail = vi.fn().mockImplementation(async () => new Response('', { status }));
+      vi.stubGlobal('fetch', fail);
       const failure = { failure: { kind: 'http', status } };
-      await expect(translate(config(), 'Hello')).rejects.toMatchObject(failure);
-      expect(fetch).toHaveBeenCalledTimes(1);
-      await expect(translateCaptionBatch(config(), ['Hello'])).rejects.toMatchObject(failure);
-      expect(fetch).toHaveBeenCalledTimes(2);
-    },
-  );
+      const p1 = translate(config(), 'Hello').catch((e) => e);
+      await vi.advanceTimersByTimeAsync(providerSendWindowMs);
+      expect(await p1).toMatchObject(failure);
+      expect(fail).toHaveBeenCalledTimes(1);
+      const p2 = translateCaptionBatch(config(), ['Hello']).catch((e) => e);
+      await vi.advanceTimersByTimeAsync(providerSendWindowMs);
+      expect(await p2).toMatchObject(failure);
+      expect(fail).toHaveBeenCalledTimes(2);
+    }
+  });
 
   it('records input, output, and cache tokens for each provider response', async () => {
     const values: Record<string, unknown> = {};
@@ -229,16 +229,10 @@ describe('OpenAI-compatible provider contract', () => {
     await expect(next).resolves.toBe('第二句');
     expect(values[TOKEN_USAGE_KEY]).toEqual({ input: 1831, output: 266, cache: 906 });
   });
-
-  it('asks for plain HTTP host access only on this computer', () => {
-    expect(
-      manifest.optional_host_permissions.filter((origin) => origin.startsWith('http:')),
-    ).toEqual(localHttpProviders.map((baseUrl) => `http://${new URL(baseUrl).hostname}/*`));
-  });
 });
 
 describe('saved configuration contract', () => {
-  it('bounds persisted styles and strips service secrets from content-script settings', () => {
+  it('bounds persisted styles, strips secrets from publicSettings, and migrates legacy language settings', () => {
     const settings = normalizeSettings({
       ...config(),
       providerConsent: 'https://provider.example',
@@ -262,17 +256,17 @@ describe('saved configuration contract', () => {
     for (const secret of ['apiKey', 'baseUrl', 'model', 'providerConsent', 'apiFormat'])
       expect(exposed).not.toHaveProperty(secret);
     expect(JSON.stringify(exposed)).not.toMatch(/private-test-key|provider\.example/);
-  });
 
-  it.each([
-    [{ sourceLanguage: 'ja', targetLanguage: 'ko' }, 'ko'],
-    [{ sourceLanguage: 'ja', targetLanguage: 'fr' }, 'zh-CN'],
-    [{ sourceLanguage: 'zh-CN', targetLanguage: 'ja' }, 'ja'],
-    [{ sourceLanguage: 'fr', targetLanguage: 'en' }, 'en'],
-    [{ sourceLanguage: 'zh-TW', targetLanguage: 'zh-TW' }, 'zh-TW'],
-  ])('migrates saved languages to a translation-only preference: %o', (saved, target) => {
-    const settings = normalizeSettings({ ...config(), ...saved });
-    expect(settings.targetLanguage).toBe(target);
-    expect(settings).not.toHaveProperty('sourceLanguage');
+    for (const [saved, target] of [
+      [{ sourceLanguage: 'ja', targetLanguage: 'ko' }, 'ko'],
+      [{ sourceLanguage: 'ja', targetLanguage: 'fr' }, 'zh-CN'],
+      [{ sourceLanguage: 'zh-CN', targetLanguage: 'ja' }, 'ja'],
+      [{ sourceLanguage: 'fr', targetLanguage: 'en' }, 'en'],
+      [{ sourceLanguage: 'zh-TW', targetLanguage: 'zh-TW' }, 'zh-TW'],
+    ] as const) {
+      const migrated = normalizeSettings({ ...config(), ...saved });
+      expect(migrated.targetLanguage).toBe(target);
+      expect(migrated).not.toHaveProperty('sourceLanguage');
+    }
   });
 });

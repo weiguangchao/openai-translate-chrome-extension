@@ -379,12 +379,14 @@ it('uses the current video session to load source subtitles', async () => {
   });
 });
 
-it.each([
-  { language: 'en', target: 'zh-CN', text: 'Source phrase', vssId: '.en', kind: undefined },
-  { language: 'ja', target: 'en', text: '今日はいい天気ですね。', vssId: 'a.ja', kind: 'asr' },
-])(
-  'downloads the $language source when website auto-translation is selected',
-  async ({ language, target, text, vssId, kind }) => {
+it('downloads the original source when website auto-translation is selected for en and ja', async () => {
+  for (const { language, target, text, vssId, kind } of [
+    { language: 'en', target: 'zh-CN', text: 'Source phrase', vssId: '.en', kind: undefined },
+    { language: 'ja', target: 'en', text: '今日はいい天気ですね。', vssId: 'a.ja', kind: 'asr' },
+  ]) {
+    controller?.destroy();
+    controller = undefined;
+    window.dispatchEvent(new Event('pagehide'));
     const { video, player, sendMessage, lines } = setup();
     Object.assign(player, {
       getOption: () => ({
@@ -443,8 +445,8 @@ it.each([
         text,
       }),
     );
-  },
-);
+  }
+});
 
 it.each([
   { kind: 'asr', availableUrl: true },
@@ -541,9 +543,11 @@ it.each([
   },
 );
 
-it.each([undefined, 'https://untrusted.example/captions'])(
-  'reports unsupported track metadata without a downloadable resource %j',
-  async (baseUrl) => {
+it('reports unsupported track metadata without a downloadable or trusted resource', async () => {
+  for (const baseUrl of [undefined, 'https://untrusted.example/captions']) {
+    controller?.destroy();
+    controller = undefined;
+    window.dispatchEvent(new Event('pagehide'));
     const { player, sendMessage, lines } = setup();
     const track = { languageCode: 'fr', vssId: '.fr', baseUrl };
     Object.assign(player, {
@@ -567,8 +571,8 @@ it.each([undefined, 'https://untrusted.example/captions'])(
     ]);
     expect(fetch).not.toHaveBeenCalled();
     expect(sendMessage).not.toHaveBeenCalled();
-  },
-);
+  }
+});
 
 it('follows selected caption language changes without a settings update', async () => {
   const { video, player, sendMessage, lines } = setup();
@@ -755,9 +759,11 @@ function recoverableTrack() {
   };
 }
 
-it.each(['ad', 'cc'] as const)(
-  'retains the downloaded track through %s and checks the selected track on return',
-  async (reason) => {
+it('retains the downloaded track through ads and CC toggles and checks the selected track on return', async () => {
+  for (const reason of ['ad', 'cc'] as const) {
+    controller?.destroy();
+    controller = undefined;
+    window.dispatchEvent(new Event('pagehide'));
     const { player, video, read, sendMessage, lines, select } = recoverableTrack();
     await import('../src/platforms/youtube/page');
     controller = new CaptionController(
@@ -793,8 +799,8 @@ it.each(['ad', 'cc'] as const)(
     ).not.toContain('Current source.');
     expect(read).toHaveBeenCalledTimes(2);
     expect(lines()[0].textContent).toBe('新的字幕。');
-  },
-);
+  }
+});
 
 it('does not restore the previous video track after navigation during an advertisement', async () => {
   const { player, read, navigate } = recoverableTrack();
@@ -896,9 +902,11 @@ it('returns to normal loading when an unavailable track receives a downloadable 
   expect(lines()[0].textContent).toBe('Recovered source.');
 });
 
-it.each(['json', 'empty'] as const)(
-  'restores website captions after a %s source response fails validation',
-  async (failure) => {
+it('restores website captions after an invalid JSON or empty source response fails validation', async () => {
+  for (const failure of ['json', 'empty'] as const) {
+    controller?.destroy();
+    controller = undefined;
+    window.dispatchEvent(new Event('pagehide'));
     const { lines, video } = recoverableTrack();
     vi.stubGlobal(
       'fetch',
@@ -915,8 +923,8 @@ it.each(['json', 'empty'] as const)(
     expect(controller.pageStatus).toBe('source-error');
     expect([...lines()].every((line) => line.hidden)).toBe(true);
     expect(video.classList.contains('subline-native')).toBe(false);
-  },
-);
+  }
+});
 
 it('refreshes once for changed credentials and ignores repeated or obsolete resource observations', async () => {
   const { read, navigate, sendMessage } = recoverableTrack();

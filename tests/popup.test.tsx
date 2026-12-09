@@ -141,16 +141,19 @@ it('saves each language immediately and retains the latest provider and style se
   expect(document.querySelector('.popup-model-id')?.textContent).toBe('provider/new-model');
 });
 
-it.each([
-  { providerConsent: '', hint: 'Review caption data consent' },
-  { providerConsent: 'https://api.openai.com', hint: undefined },
-])('asks for consent when the configured Provider has none: $providerConsent', async (row) => {
-  stored.providerConsent = row.providerConsent;
-  await render();
-  expect(document.querySelector('.popup-setup-action')?.textContent).toBe(row.hint);
-  expect(
-    document.querySelector('.popup-control .popup-setup-action')?.closest('details'),
-  ).toBeFalsy();
+it('asks for consent only when the configured Provider lacks it', async () => {
+  for (const row of [
+    { providerConsent: '', hint: 'Review caption data consent' },
+    { providerConsent: 'https://api.openai.com', hint: undefined },
+  ]) {
+    stored.providerConsent = row.providerConsent;
+    await act(async () => root.render(null));
+    await render();
+    expect(document.querySelector('.popup-setup-action')?.textContent).toBe(row.hint);
+    expect(
+      document.querySelector('.popup-control .popup-setup-action')?.closest('details'),
+    ).toBeFalsy();
+  }
 });
 
 it('opens the translation service section directly when consent is missing', async () => {
@@ -407,16 +410,16 @@ it('follows active tabs and ignores status updates from the previous page', asyn
   );
 });
 
-it.each([undefined, { enabled: true }, 'ready'])(
-  'does not infer a working page from an invalid status reply: %s',
-  async (response) => {
+it('does not infer a working page from invalid status replies', async () => {
+  for (const response of [undefined, { enabled: true }, 'ready']) {
     initialPageStatus = response;
+    await act(async () => root.render(null));
     await render();
     expect(document.querySelector('[aria-label="Page status"]')?.textContent).toBe(
       "Could not read this page's status",
     );
-  },
-);
+  }
+});
 
 it('distinguishes unsupported pages from a disconnected content script and reconnects after navigation', async () => {
   await render();
@@ -468,11 +471,14 @@ it('stops following tabs when the popup closes', async () => {
   expect(ports[0].disconnect).toHaveBeenCalledOnce();
 });
 
-it.each([
-  ['source-error', 'Caption track failed to load; website captions restored'],
-  ['source-unavailable', 'Caption track unavailable; website captions restored'],
-])('reports %s separately from waiting and translation failure', async (status, text) => {
-  initialPageStatus = status;
-  await render();
-  expect(document.querySelector('[aria-label="Page status"]')?.textContent).toBe(text);
+it('reports source-error and source-unavailable separately from waiting and translation failure', async () => {
+  for (const [status, text] of [
+    ['source-error', 'Caption track failed to load; website captions restored'],
+    ['source-unavailable', 'Caption track unavailable; website captions restored'],
+  ] as const) {
+    initialPageStatus = status;
+    await act(async () => root.render(null));
+    await render();
+    expect(document.querySelector('[aria-label="Page status"]')?.textContent).toBe(text);
+  }
 });

@@ -161,9 +161,8 @@ it('does not contact the service or modify the player before API setup is comple
   expect(document.querySelector('.subline-player')).toBeNull();
 });
 
-it.each(['throw', 'reject'])(
-  'restores website captions and stops the old controller when messaging fails with an invalid context (%s)',
-  async (failure) => {
+it('restores website captions and stops the old controller when messaging fails with an invalid context', async () => {
+  for (const failure of ['throw', 'reject'] as const) {
     let invalidated = false;
     let obsoleteRequests = 0;
     const sendMessage = vi.fn(() => {
@@ -174,6 +173,7 @@ it.each(['throw', 'reject'])(
       return Promise.reject(error);
     });
     vi.stubGlobal('chrome', { runtime: { id: 'extension-id', sendMessage } });
+    document.getElementById('cue')!.textContent = 'First cue';
     controller = new CaptionController(createTestPlatform, settings());
     await vi.advanceTimersByTimeAsync(450);
     expect(translationNode()?.textContent).toBe('第一句译文');
@@ -190,8 +190,10 @@ it.each(['throw', 'reject'])(
     controller.update(settings());
     expect(document.querySelector('[data-subline-overlay]')).toBeNull();
     expect(obsoleteRequests).toBe(1);
-  },
-);
+    controller.destroy();
+    controller = undefined;
+  }
+});
 
 it('stops a cached caption when Chrome removes the runtime ID, even without another translation request', async () => {
   const runtime = {

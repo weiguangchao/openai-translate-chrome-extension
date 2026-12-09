@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { CaptionController } from '../src/core/controller';
 import type { TimedCue } from '../src/core/cues';
-import { translationSendsPerSecond } from '../src/shared/tuning';
+import { translationBatchLimit, translationSendsPerSecond } from '../src/shared/tuning';
 import { createTestPlatform } from './fixtures/platform';
 import { publicSettings } from '../src/shared/settings';
 import {
@@ -39,7 +39,14 @@ function setCues(cues: readonly TimedCue[]): void {
   });
 }
 
-beforeEach(async () => {
+async function resetPrefetchEnv() {
+  controller?.destroy();
+  controller = undefined;
+  pending.length = 0;
+  requested.length = 0;
+  messages.length = 0;
+  vi.useRealTimers();
+  vi.resetModules();
   document.body.innerHTML = '<div data-player><video></video></div>';
   video = document.querySelector('video')!;
   Object.defineProperty(video, 'readyState', { value: 1 });
@@ -97,7 +104,9 @@ beforeEach(async () => {
   await import('../src/extension/background');
   await new Promise((resolve) => listener({ type: 'settings' }, sender, resolve));
   vi.useFakeTimers();
-});
+}
+
+beforeEach(resetPrefetchEnv);
 
 it('ignores native target tracks and keeps translating the source track', async () => {
   const sourceTrack = video.textTracks[0];
@@ -236,7 +245,7 @@ it('preloads in the background and queries it at caption boundaries without anot
   expect(messages).toContain('translate');
 });
 
-it('keeps prefetch running when ordinary playback advances by more than one second', async () => {
+it('keeps prefetch running through fast advances and stretches ahead under mixed response latencies', async () => {
   controller = new CaptionController(createTestPlatform, publicSettings(saved));
   await vi.advanceTimersByTimeAsync(0);
   expect(messages).toContain('prefetch');
@@ -248,6 +257,75 @@ it('keeps prefetch running when ordinary playback advances by more than one seco
   expect(messages).not.toContain('prefetch-hold');
   await finish({ 'First cue.': '第一句' });
   expect(translated()?.textContent).toBe('第一句');
+
+  await resetPrefetchEnv();
+  const dense = Array.from({ length: 20 }, (_, index) => ({
+    startTime: index * 4,
+    endTime: (index + 1) * 4,
+    text: `Steady ${index + 1}.`,
+  }));
+  setCues(dense);
+  let postIndex = 0;
+  let aborted = 0;
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((_url: string, init: RequestInit) => {
+      const texts = requestedTexts(init);
+      requested.push(texts);
+      const delay = postIndex++ % 4 === 3 ? 15_000 : 3000;
+      return new Promise<Response>((resolve, reject) => {
+        const timer = setTimeout(
+          () => resolve(providerReply(texts, (source) => `${source} 译文`)),
+          delay,
+        );
+        init.signal?.addEventListener('abort', () => {
+          aborted++;
+          clearTimeout(timer);
+          reject(new DOMException('Aborted', 'AbortError'));
+        });
+      });
+    }),
+  );
+  controller = new CaptionController(createTestPlatform, publicSettings(saved));
+  await vi.advanceTimersByTimeAsync(0);
+  const events: { time: number; text: string; hidden: boolean }[] = [];
+  const record = () => {
+    const line = translated();
+    if (line)
+      events.push({
+        time: video.currentTime,
+        text: line.textContent ?? '',
+        hidden: line.hidden,
+      });
+  };
+  const observer = new MutationObserver(record);
+  observer.observe(document.querySelector('[data-subline-overlay]')!.shadowRoot!, {
+    subtree: true,
+    childList: true,
+    characterData: true,
+    attributes: true,
+  });
+  let cue15AtStart: { text: string; hidden: boolean } | undefined;
+  for (let step = 1; step <= 240; step++) {
+    video.currentTime = step * 0.25;
+    video.dispatchEvent(new Event('timeupdate'));
+    await vi.advanceTimersByTimeAsync(0);
+    record();
+    if (video.currentTime === 56) {
+      const line = translated();
+      cue15AtStart = { text: line?.textContent ?? '', hidden: line?.hidden ?? true };
+    }
+    await vi.advanceTimersByTimeAsync(250);
+    record();
+  }
+  observer.disconnect();
+  expect(requested.some((batch) => batch.length > 1)).toBe(true);
+  expect(requested.every((batch) => batch.length <= translationBatchLimit)).toBe(true);
+  expect(aborted).toBe(0);
+  expect(
+    events.filter((event) => event.time >= 20 && !event.hidden && event.text === 'Translating'),
+  ).toEqual([]);
+  expect(cue15AtStart).toEqual({ text: 'Steady 15. 译文', hidden: false });
 });
 
 it('lets the opening window finish during a scrub and requests only the cues at the new position', async () => {
@@ -285,27 +363,39 @@ it('lets the opening window finish during a scrub and requests only the cues at 
   expect(translated()?.textContent).toBe('跳转后的字幕');
 });
 
-it.each(['timeout', '500'] as const)(
-  'shows %s without its source, skips that batch, and translates the later segment',
-  async (failure) => {
+it('shows timeout and HTTP 500 without source, skips that batch, and translates the later segment', async () => {
+  for (const [index, failure] of (['timeout', '500'] as const).entries()) {
+    if (index) await resetPrefetchEnv();
     const dense = Array.from({ length: 30 }, (_, index) => ({
       startTime: 2 + index * 2,
       endTime: 4 + index * 2,
-      text: `Cue ${index + 1}.`,
+      text: `${failure} Cue ${index + 1}.`,
     }));
     setCues(dense);
     controller = new CaptionController(createTestPlatform, publicSettings(saved));
     await vi.advanceTimersByTimeAsync(0);
     const opening = [
-      ['Cue 1.'],
-      ['Cue 2.', 'Cue 3.', 'Cue 4.', 'Cue 5.', 'Cue 6.'],
-      ['Cue 7.', 'Cue 8.', 'Cue 9.', 'Cue 10.', 'Cue 11.'],
+      [`${failure} Cue 1.`],
+      [
+        `${failure} Cue 2.`,
+        `${failure} Cue 3.`,
+        `${failure} Cue 4.`,
+        `${failure} Cue 5.`,
+        `${failure} Cue 6.`,
+      ],
+      [
+        `${failure} Cue 7.`,
+        `${failure} Cue 8.`,
+        `${failure} Cue 9.`,
+        `${failure} Cue 10.`,
+        `${failure} Cue 11.`,
+      ],
     ];
     expect(requested).toEqual(opening);
     await advance(3);
     expect(requested.length).toBeGreaterThan(opening.length);
     expect(translated()?.textContent).toBe('Translating');
-    const request = pending.find((request) => request.texts.includes('Cue 1.'))!;
+    const request = pending.find((request) => request.texts.includes(`${failure} Cue 1.`))!;
     const message = failure === 'timeout' ? 'Request timed out' : 'Provider request failed';
     if (failure === 'timeout') {
       const timeout = new Error('The operation was aborted due to timeout');
@@ -318,14 +408,14 @@ it.each(['timeout', '500'] as const)(
     expect(translation?.hidden).toBe(false);
     expect(original()?.hidden).toBe(true);
     await vi.advanceTimersByTimeAsync(20000);
-    expect(requested.filter((request) => request.includes('Cue 1.'))).toHaveLength(1);
+    expect(requested.filter((request) => request.includes(`${failure} Cue 1.`))).toHaveLength(1);
     expect(translated()?.textContent).toBe(message);
     await advance(12);
-    await finish({ 'Cue 6.': '第六句' });
+    await finish({ [`${failure} Cue 6.`]: '第六句' });
     expect(translated()?.textContent).toBe('第六句');
-    expect(requested.some((request) => request.includes('Cue 6.'))).toBe(true);
-  },
-);
+    expect(requested.some((request) => request.includes(`${failure} Cue 6.`))).toBe(true);
+  }
+});
 
 it('sends the landing caption while the player is still seeking and reuses it after landing', async () => {
   controller = new CaptionController(createTestPlatform, publicSettings(saved));
@@ -442,14 +532,20 @@ it('keeps untranslated short sources hidden and sends the short landing before u
   expect(translated()?.textContent).toBe('落点译文');
 });
 
-it.each(['none', 'dropped', 'reply-lost', 'empty', 'failure'] as const)(
-  'finishes in-flight prefetch while paused and recovers pause and resume, control fault=%s',
-  async (fault) => {
+it('finishes in-flight prefetch while paused and recovers pause/resume across control faults', async () => {
+  for (const fault of ['none', 'dropped', 'reply-lost', 'empty', 'failure'] as const) {
+    controller?.destroy();
+    controller = undefined;
+    pending.length = 0;
+    requested.length = 0;
+    messages.length = 0;
+    video.currentTime = 0;
+    Object.defineProperty(video, 'paused', { configurable: true, value: false });
     setCues(
       Array.from({ length: 25 }, (_, index) => ({
         startTime: 2 + index * 2,
         endTime: 4 + index * 2,
-        text: `Cue ${index + 1}.`,
+        text: `${fault} Cue ${index + 1}.`,
       })),
     );
     controller = new CaptionController(createTestPlatform, publicSettings(saved));
@@ -481,7 +577,7 @@ it.each(['none', 'dropped', 'reply-lost', 'empty', 'failure'] as const)(
     await setPaused(true);
     expect(messages.filter((type) => type === 'prefetch-pause')).toHaveLength(resent);
     expect(pending.every((request) => !request.signal.aborted)).toBe(true);
-    await finish({ 'Cue 1.': '第一句' });
+    await finish({ [`${fault} Cue 1.`]: '第一句' });
     expect(translated()?.textContent).toBe('第一句');
     await vi.advanceTimersByTimeAsync(5000);
     expect(requested).toHaveLength(openingCount);
@@ -494,15 +590,19 @@ it.each(['none', 'dropped', 'reply-lost', 'empty', 'failure'] as const)(
     expect(messages.filter((type) => type === 'prefetch-resume')).toHaveLength(resent);
     await vi.advanceTimersByTimeAsync(1000);
     expect(requested.length).toBeGreaterThan(openingCount);
-    await finish({ 'Cue 6.': '第六句' });
+    await finish({ [`${fault} Cue 6.`]: '第六句' });
     expect(translated()?.textContent).toBe('第六句');
     await setPaused(true);
     const sent = requested.length;
     await vi.advanceTimersByTimeAsync(5000);
     expect(requested).toHaveLength(sent);
     expect(pending.at(-1)?.signal.aborted).toBe(false);
-  },
-);
+    vi.stubGlobal('chrome', {
+      ...chrome,
+      runtime: { ...chrome.runtime, sendMessage },
+    });
+  }
+});
 
 it('invalidates the old translation when the same video element loads a different source', async () => {
   let title = 'Old video';
@@ -566,12 +666,12 @@ it('translates the displayed overlap together with the cues around it', async ()
   }
 });
 
-it.each([false, true])(
-  'prioritizes the confirmed short landing, occupied transport=%s',
-  async (occupied) => {
+it('prioritizes the confirmed short landing whether transport is idle or occupied', async () => {
+  for (const [index, occupied] of [false, true].entries()) {
+    if (index) await resetPrefetchEnv();
     setCues([
-      { startTime: 40, endTime: 40.3, text: 'Landing.' },
-      { startTime: 40.3, endTime: 44, text: 'Upcoming.' },
+      { startTime: 40, endTime: 40.3, text: `${occupied} Landing.` },
+      { startTime: 40.3, endTime: 44, text: `${occupied} Upcoming.` },
     ]);
     controller = new CaptionController(createTestPlatform, publicSettings(saved));
     await vi.advanceTimersByTimeAsync(0);
@@ -601,8 +701,8 @@ it.each([false, true])(
       expect(requested).toHaveLength(before);
       await vi.advanceTimersByTimeAsync(550);
     }
-    expect(requested.slice(before)).toEqual([['Landing.'], ['Upcoming.']]);
-    await finish({ 'Landing.': '落点译文' });
+    expect(requested.slice(before)).toEqual([[`${occupied} Landing.`], [`${occupied} Upcoming.`]]);
+    await finish({ [`${occupied} Landing.`]: '落点译文' });
     expect(translated()?.textContent).toBe('落点译文');
-  },
-);
+  }
+});

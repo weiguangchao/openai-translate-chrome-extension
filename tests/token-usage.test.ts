@@ -35,7 +35,7 @@ function memoryStorage() {
 }
 
 describe('provider usage', () => {
-  it('reads OpenAI prompt, completion, and cached token counts', () => {
+  it('reads OpenAI and compatible alias token counts without double counting and ignores invalid payloads', () => {
     expect(
       readProviderUsage({
         usage: {
@@ -47,9 +47,6 @@ describe('provider usage', () => {
       }),
     ).toEqual({ input: 1200, output: 340, cache: 850 });
     expect(tokenTotal({ input: 1200, output: 340, cache: 850 })).toBe(1540);
-  });
-
-  it('accepts compatible input, output, and cache aliases without double counting', () => {
     expect(
       readProviderUsage({
         usage: {
@@ -75,36 +72,34 @@ describe('provider usage', () => {
         usage: { prompt_tokens: 30, completion_tokens: 4, prompt_cache_hit_tokens: 12 },
       }),
     ).toEqual({ input: 30, output: 4, cache: 12 });
+    for (const payload of [
+      {},
+      { usage: { prompt_tokens: 0, completion_tokens: 0, cached_tokens: 0 } },
+      { usage: { prompt_tokens: '12', completion_tokens: '3' } },
+      { usage: ['prompt_tokens'] },
+    ])
+      expect(readProviderUsage(payload)).toBeNull();
   });
 
-  it.each([
-    ['missing', {}],
-    ['empty', { usage: { prompt_tokens: 0, completion_tokens: 0, cached_tokens: 0 } }],
-    ['non-numeric', { usage: { prompt_tokens: '12', completion_tokens: '3' } }],
-    ['not an object', { usage: ['prompt_tokens'] }],
-  ])('ignores %s usage', (_label, payload) => {
-    expect(readProviderUsage(payload)).toBeNull();
-  });
-});
-
-describe('compact token counts', () => {
-  it.each([
-    [0, '0', '0'],
-    [999, '999', '999'],
-    [1000, '1K', '1,000'],
-    [1499, '1.5K', '1,499'],
-    [9949, '9.9K', '9,949'],
-    [9950, '10K', '9,950'],
-    [12340, '12.3K', '12,340'],
-    [999949, '999.9K', '999,949'],
-    [999950, '1M', '999,950'],
-    [1500000, '1.5M', '1,500,000'],
-    [12340000, '12.3M', '12,340,000'],
-    [999950000, '1B', '999,950,000'],
-    [1500000000, '1.5B', '1,500,000,000'],
-  ])('formats %i as %s', (value, text, exact) => {
-    expect(formatTokenCount(value)).toBe(text);
-    expect(formatExactTokens(value)).toBe(exact);
+  it('formats compact and exact token counts across unit boundaries', () => {
+    for (const [value, text, exact] of [
+      [0, '0', '0'],
+      [999, '999', '999'],
+      [1000, '1K', '1,000'],
+      [1499, '1.5K', '1,499'],
+      [9949, '9.9K', '9,949'],
+      [9950, '10K', '9,950'],
+      [12340, '12.3K', '12,340'],
+      [999949, '999.9K', '999,949'],
+      [999950, '1M', '999,950'],
+      [1500000, '1.5M', '1,500,000'],
+      [12340000, '12.3M', '12,340,000'],
+      [999950000, '1B', '999,950,000'],
+      [1500000000, '1.5B', '1,500,000,000'],
+    ] as const) {
+      expect(formatTokenCount(value), String(value)).toBe(text);
+      expect(formatExactTokens(value), String(value)).toBe(exact);
+    }
   });
 });
 
@@ -120,7 +115,7 @@ describe('stored totals', () => {
     await expect(loadTokenUsage()).resolves.toEqual({ input: 111, output: 222, cache: 333 });
   });
 
-  it('keeps the previous total when a later write fails', async () => {
+  it('keeps stored totals intact across transient read and write failures', async () => {
     const values = memoryStorage();
     await addTokenUsage({ input: 4, output: 5, cache: 6 });
     vi.mocked(chrome.storage.local.set).mockRejectedValueOnce(new Error('quota'));
@@ -128,22 +123,18 @@ describe('stored totals', () => {
     expect(values[TOKEN_USAGE_KEY]).toEqual({ input: 4, output: 5, cache: 6 });
     await addTokenUsage({ input: 2, output: 0, cache: 0 });
     expect(values[TOKEN_USAGE_KEY]).toEqual({ input: 6, output: 5, cache: 6 });
-  });
 
-  it('keeps stored totals when reads fail and accepts later usage', async () => {
-    const values = memoryStorage();
-    values[TOKEN_USAGE_KEY] = { input: 1000, output: 100, cache: 20 };
+    vi.mocked(chrome.storage.local.set).mockClear();
     vi.mocked(chrome.storage.local.get).mockRejectedValueOnce(new Error('unavailable'));
     await expect(loadTokenUsage()).resolves.toEqual({ input: 0, output: 0, cache: 0 });
     vi.mocked(chrome.storage.local.get).mockRejectedValueOnce(new Error('unavailable'));
     await expect(addTokenUsage({ input: 10, output: 2, cache: 0 })).resolves.toBeUndefined();
     expect(chrome.storage.local.set).not.toHaveBeenCalled();
-    await expect(loadTokenUsage()).resolves.toEqual({ input: 1000, output: 100, cache: 20 });
     await addTokenUsage({ input: 10, output: 2, cache: 0 });
-    await expect(loadTokenUsage()).resolves.toEqual({ input: 1010, output: 102, cache: 20 });
+    await expect(loadTokenUsage()).resolves.toEqual({ input: 16, output: 7, cache: 6 });
   });
 
-  it('stores usage in localStorage outside the extension', async () => {
+  it('stores usage in localStorage outside the extension and notifies only for local token changes', async () => {
     const values = new Map<string, string>();
     vi.stubGlobal('localStorage', {
       getItem: (key: string) => values.get(key) ?? null,
@@ -156,9 +147,7 @@ describe('stored totals', () => {
       cache: 0,
     });
     await expect(loadTokenUsage()).resolves.toEqual({ input: 1500, output: 20, cache: 0 });
-  });
 
-  it('notifies the popup only for local token changes', () => {
     const changes: TokenUsage[] = [];
     let listener!: (changes: Record<string, { newValue?: unknown }>, area: string) => void;
     vi.stubGlobal('chrome', {

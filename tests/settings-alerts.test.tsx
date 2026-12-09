@@ -205,15 +205,16 @@ it('opens a linked section and keeps drafts when browser history changes section
   expect(saveSettings).not.toHaveBeenCalled();
 });
 
-it.each([
-  { consent: '', model: 'test-model', setup: true },
-  { consent: 'https://api.openai.com', model: 'test-model', setup: false },
-  { consent: 'https://api.openai.com', model: '', setup: true },
-])(
-  'shows an actionable service shortcut with the correct setup state: $setup, $model',
-  async ({ consent, model, setup }) => {
+it('shows an actionable service shortcut with the correct setup state and links the GitHub repository on About', async () => {
+  for (const { consent, model, setup } of [
+    { consent: '', model: 'test-model', setup: true },
+    { consent: 'https://api.openai.com', model: 'test-model', setup: false },
+    { consent: 'https://api.openai.com', model: '', setup: true },
+  ]) {
     stored.providerConsent = consent;
     stored.model = model;
+    window.history.replaceState(null, '', location.pathname);
+    await act(async () => root.render(null));
     await render();
     const shortcut = document.querySelector<HTMLButtonElement>('.service-shortcut')!;
     expect(shortcut.classList.contains('needs-setup')).toBe(setup);
@@ -234,12 +235,22 @@ it.each([
     expect(document.querySelector('h1')?.textContent).toBe('Translation service');
     expect(document.querySelector('#base-url')).not.toBeNull();
     expect(saveSettings).not.toHaveBeenCalled();
-  },
-);
+  }
+  await navigate('About');
+  const repository = document.querySelector<HTMLAnchorElement>('a[aria-label="GitHub repository"]');
+  expect(repository?.getAttribute('href')).toBe(
+    'https://github.com/weiguangchao/openai-translate-chrome-extension',
+  );
+  expect(repository?.getAttribute('target')).toBe('_blank');
+  expect(repository?.getAttribute('rel')).toBe('noreferrer');
+  expect(document.querySelector('a[href*="x.com"]')).toBeNull();
+});
 
-it.each(['General', 'Subtitle style', 'About', 'Translation service'])(
-  'returns to an invalid Base URL when saving from %s and preserves the draft',
-  async (section) => {
+it('returns to an invalid Base URL when saving from any section and preserves the draft', async () => {
+  for (const section of ['General', 'Subtitle style', 'About', 'Translation service']) {
+    vi.mocked(saveSettings).mockClear();
+    stored.baseUrl = DEFAULT_SETTINGS.baseUrl;
+    await act(async () => root.render(null));
     await render('service');
     await act(async () => {
       const input = document.querySelector<HTMLInputElement>('#base-url')!;
@@ -272,8 +283,8 @@ it.each(['General', 'Subtitle style', 'About', 'Translation service'])(
     await click('.save-button');
     expect(saveSettings).toHaveBeenCalledOnce();
     expect(stored.baseUrl).toBe('https://corrected.example/v1');
-  },
-);
+  }
+});
 
 it('does not reset scroll or focus after the hashchange caused by in-app validation navigation', async () => {
   stored.baseUrl = 'invalid-url';

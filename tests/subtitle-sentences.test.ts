@@ -58,24 +58,26 @@ it('keeps an unpunctuated run within the display limit on its source cue breaks'
   ]);
 });
 
-it.each([
-  [1.9, [{ startTime: 0, endTime: 5, text: 'We were waiting for the bus.' }]],
-  [
-    2,
+it('ends a sentence only when a silence reaches two seconds', async () => {
+  for (const [gap, expected] of [
+    [1.9, [{ startTime: 0, endTime: 5, text: 'We were waiting for the bus.' }]],
     [
-      { startTime: 0, endTime: 2, text: 'We were waiting' },
-      { startTime: 4, endTime: 5, text: 'for the bus.' },
+      2,
+      [
+        { startTime: 0, endTime: 2, text: 'We were waiting' },
+        { startTime: 4, endTime: 5, text: 'for the bus.' },
+      ],
     ],
-  ],
-])('ends a sentence only when a silence reaches two seconds, gap=%s', async (gap, expected) => {
-  const captions = await authoredSubtitleCaptions(
-    [
-      { startTime: 0, endTime: 2, text: 'We were waiting' },
-      { startTime: 2 + gap, endTime: 5, text: 'for the bus.' },
-    ],
-    'en',
-  );
-  expect(captions).toEqual(expected);
+  ] as const) {
+    const captions = await authoredSubtitleCaptions(
+      [
+        { startTime: 0, endTime: 2, text: 'We were waiting' },
+        { startTime: 2 + gap, endTime: 5, text: 'for the bus.' },
+      ],
+      'en',
+    );
+    expect(captions).toEqual(expected);
+  }
 });
 
 it('keeps lyric lines and sound tags apart from the dialogue around them', async () => {
@@ -99,15 +101,14 @@ it('keeps lyric lines and sound tags apart from the dialogue around them', async
   ]);
 });
 
-it.each([
-  ['Wait.\nPlease.', 'Wait. Please.'],
-  [
-    'Years later, standing on the same bridge,\nI finally understood that the city had become my home.',
-    'Years later, standing on the same bridge, I finally understood that the city had become my home.',
-  ],
-])(
-  'preserves overlapping speech and repeated dialogue with their original timing',
-  async (text, expected) => {
+it('preserves overlapping speech and repeated dialogue with their original timing', async () => {
+  for (const [text, expected] of [
+    ['Wait.\nPlease.', 'Wait. Please.'],
+    [
+      'Years later, standing on the same bridge,\nI finally understood that the city had become my home.',
+      'Years later, standing on the same bridge, I finally understood that the city had become my home.',
+    ],
+  ] as const) {
     const cues = [
       { startTime: 1, endTime: 4, text },
       { startTime: 2, endTime: 3, text: 'No. Stop.' },
@@ -122,8 +123,8 @@ it.each([
     ]);
     expect(captions.slice(3).map((caption) => caption.text)).toEqual(['Later.', 'Goodbye.']);
     expect(captionAt(captions, 2.5)).toBe(`${expected}\nNo. Stop.\n${expected}`);
-  },
-);
+  }
+});
 
 it('rejoins fragmented Chinese cues and splits them into timed sentences', async () => {
   const cues = await authoredSubtitleCaptions(

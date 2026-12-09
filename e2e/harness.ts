@@ -85,12 +85,8 @@ interface Options {
   microsoftHost?: boolean;
   long?: boolean;
   dense?: boolean;
-  stallFirst?: boolean;
   hold?: boolean;
-  unavailable?: number;
   holdTimeline?: boolean;
-  recordVideo?: boolean;
-  latency?: (post: number) => number;
 }
 
 const denseCueSeconds = 4;
@@ -386,24 +382,16 @@ export class Player {
       ].map((match) => ({ id: Number(match[1]), text: match[2].trim() }));
       const key = request.headers().authorization?.replace(/^Bearer /, '');
       const post: Post = { inputs, body, worker, route, released: false, status: 200 };
-      const unavailable = this.posts.filter((p) => p.status === 503).length;
       this.posts.push(post);
-      if (key !== apiKey) post.status = 401;
-      else if (unavailable < (this.options.unavailable ?? 0)) post.status = 503;
-      if (post.status !== 200) {
+      if (key !== apiKey) {
+        post.status = 401;
         post.released = true;
-        const message = {
-          401: `Incorrect API key provided: ${key}`,
-          503: 'Service temporarily unavailable',
-        }[post.status];
-        return route.fulfill({ status: post.status, json: { error: { message } } });
+        return route.fulfill({
+          status: 401,
+          json: { error: { message: `Incorrect API key provided: ${key}` } },
+        });
       }
-      const index = this.posts.length - 1;
-      const latency = this.options.latency?.(index);
-      if (latency !== undefined)
-        setTimeout(() => void this.release(index).catch(() => undefined), latency);
-      else if (!this.hold && !(this.options.stallFirst && this.posts.length === 1))
-        await this.release(index);
+      if (!this.hold) await this.release(this.posts.length - 1);
       return;
     }
     this.unexpected.push(`${request.method()} ${url.href}`);
@@ -457,7 +445,6 @@ export async function withPlayer(
       channel: 'chromium',
       headless: !process.env.E2E_HEADED,
       viewport: { width: 1280, height: 800 },
-      ...(options.recordVideo && { recordVideo: { dir: info.outputPath('videos') } }),
       args: [`--disable-extensions-except=${extensionPath}`, `--load-extension=${extensionPath}`],
     });
     await context.tracing.start({ screenshots: true, snapshots: true, sources: true });
