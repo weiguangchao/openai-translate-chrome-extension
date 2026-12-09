@@ -22,8 +22,8 @@
     "lint": "eslint . --max-warnings 0",
     "check": "npm run lint && tsc --noEmit && node scripts/check-ui-copy.mjs && node scripts/check-docs.mjs && node scripts/check-icons.mjs && node scripts/check-policy.mjs",
     "preview": "vite preview --host 0.0.0.0",
-    "format": "prettier --write src tests scripts e2e .github *.json *.ts *.mjs *.html README.md public/manifest.json",
-    "format:check": "prettier --check src tests scripts e2e .github *.json *.ts *.mjs *.html README.md public/manifest.json",
+    "format": "prettier --write src tests scripts e2e .github *.json *.ts *.mjs *.html README.md README.zh-CN.md public/manifest.json",
+    "format:check": "prettier --check src tests scripts e2e .github *.json *.ts *.mjs *.html README.md README.zh-CN.md public/manifest.json",
     "test:chromium-browser": "PYTHONPATH=tests/debug-chromium sh -c 'python3 -m unittest discover -s tests/debug-chromium && python3 -m unittest discover -s tests/setup-headless-chromium && python3 -m unittest discover -s tests/verify-chromium-performance'"
   },
   "dependencies": {

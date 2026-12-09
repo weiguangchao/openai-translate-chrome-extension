@@ -1,5 +1,7 @@
 # Subline 双语字幕
 
+[English](README.md) | 简体中文
+
 ## 项目介绍
 
 Subline 是一个 Chrome 扩展，在 YouTube 和 X 的播放器中显示原文字幕和译文。它读取视频已有的字幕，通过你自己的 OpenAI 兼容 API 翻译，需要 API Key 和可用的模型。
