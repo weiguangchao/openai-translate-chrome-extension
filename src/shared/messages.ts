@@ -34,6 +34,7 @@ export interface TranslateRequest {
   captionLanguage: Language;
   pageTitle: string;
   cacheOnly?: boolean;
+  landing?: boolean;
 }
 
 export interface PrefetchRequest {
@@ -94,8 +95,10 @@ function pageTitleOf(message: object): string {
   return pageTitle;
 }
 
-export function readTranslateRequest(message: object): TranslateRequest & { cacheOnly: boolean } {
-  const { text, cacheOnly } = message as Record<string, unknown>;
+export function readTranslateRequest(
+  message: object,
+): TranslateRequest & { cacheOnly: boolean; landing: boolean } {
+  const { text, cacheOnly, landing } = message as Record<string, unknown>;
   if (!validText(text))
     throw new Error(
       t('字幕内容无效。', 'Invalid subtitle text.', '字幕內容無效。', '字幕の内容が無効です。'),
@@ -104,6 +107,7 @@ export function readTranslateRequest(message: object): TranslateRequest & { cach
     type: 'translate',
     text,
     cacheOnly: cacheOnly === true,
+    landing: landing === true,
     captionLanguage: captionLanguageOf(message),
     pageTitle: pageTitleOf(message),
   };

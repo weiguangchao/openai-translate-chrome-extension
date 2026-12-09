@@ -257,8 +257,8 @@ test('youtube: 1.5x playback reuses sent landings and prioritizes new ones after
       await expect.poll(() => p.posts.length).toBe(translationSendsPerSecond);
       expect(p.posts.map((post) => post.inputs.map((input) => input.text))).toEqual([
         [denseCue(0).text],
-        [denseCue(1).text, denseCue(2).text],
-        [denseCue(3).text, denseCue(4).text],
+        [denseCue(1).text],
+        [denseCue(2).text, denseCue(3).text],
       ]);
       await expect(p.translated).toHaveText('Translating');
       await p.release(0);

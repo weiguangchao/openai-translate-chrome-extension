@@ -73,6 +73,7 @@ export class CaptionTranslator {
   private caption: Caption | null = null;
   private windowKey = '';
   private holdKey = '';
+  private preparedKey = '';
   private active = false;
   private paused = false;
   private hasPlayed = false;
@@ -151,6 +152,7 @@ export class CaptionTranslator {
     this.playback = { desired: false, confirmed: false, sending: false };
     this.windowKey = '';
     this.holdKey = '';
+    this.preparedKey = '';
     this.active = false;
     this.paused = false;
     this.hasPlayed = false;
@@ -278,7 +280,19 @@ export class CaptionTranslator {
       .catch(() => {});
   }
 
+  prepare(text: string, captionLanguage: Language, pageTitle: string): void {
+    if (captionLanguage === this.targetLanguage()) return;
+    const key = JSON.stringify([text, captionLanguage, pageTitle]);
+    if (key === this.preparedKey) return;
+    this.preparedKey = key;
+    this.active = true;
+    void this.connection
+      .sendMessage({ type: 'translate', text, captionLanguage, pageTitle, landing: true })
+      .catch(() => {});
+  }
+
   hold(time: number): void {
+    this.preparedKey = '';
     const key = String(time);
     if (key === this.holdKey) return;
     this.holdKey = key;
