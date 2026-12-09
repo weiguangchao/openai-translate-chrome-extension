@@ -148,7 +148,12 @@ it('moves settings saved with Microsoft selected to the OpenAI-compatible servic
     providerConsent: 'https://edge.microsoft.com',
   });
   const loaded = await loadSettings();
-  expect(loaded).toMatchObject({ provider: 'openai', apiKey: saved.apiKey, model: saved.model });
+  expect(loaded).toMatchObject({
+    provider: 'openai',
+    apiKey: saved.apiKey,
+    model: saved.model,
+    providerConsent: '',
+  });
   expect(publicSettings(loaded).configured).toBe(false);
 });
 

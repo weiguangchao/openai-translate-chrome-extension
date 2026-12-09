@@ -22,7 +22,7 @@ Open settings from the extension popup, configure an OpenAI-compatible API, choo
 
 Translation uses an OpenAI-compatible API, with Simplified Chinese as the default target language. Captions are not translated until the API is configured. The global caption switch and the YouTube and X switches start enabled. Bilingual display is the default. Video captions are not sent until the user gives consent, even when these switches are on.
 
-Existing OpenAI endpoint, API key, and model settings from earlier versions are preserved. Settings saved with Microsoft Translate selected switch to the OpenAI-compatible API and need its setup before captions are translated.
+Existing OpenAI endpoint, API key, and model settings from earlier versions are preserved. Settings saved with Microsoft Translate selected switch to the OpenAI-compatible API and need its setup before captions are translated; their Microsoft consent does not carry over to temporary Microsoft translations.
 
 Source references: [defaults and legacy settings](../../src/shared/settings.ts), [settings and consent controls](../../src/ui/App.tsx), and [caption request requirements](../../src/extension/background.ts).
 

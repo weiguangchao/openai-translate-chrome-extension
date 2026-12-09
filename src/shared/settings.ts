@@ -82,6 +82,11 @@ export function normalizeSettings(value: unknown): Settings {
     if (typeof input[key] === 'boolean') result[key] = input[key];
   for (const key of ['baseUrl', 'apiKey', 'model', 'providerConsent'] as const)
     if (typeof input[key] === 'string') result[key] = input[key];
+  if (input.provider === 'microsoft')
+    result.providerConsent = result.providerConsent
+      .split(',')
+      .filter((origin) => origin !== MICROSOFT_ORIGIN)
+      .join(',');
   if (LANGUAGES.some((language) => language.value === input.targetLanguage))
     result.targetLanguage = input.targetLanguage!;
   if (isUiLanguage(input.uiLanguage)) result.uiLanguage = input.uiLanguage;
