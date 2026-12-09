@@ -8,7 +8,6 @@ export default defineConfig({
   outputDir: `${output}/results`,
   workers: process.env.CI ? 2 : 1,
   fullyParallel: Boolean(process.env.CI),
-  grepInvert: process.env.CI ? /@local/ : undefined,
   retries: 0,
   forbidOnly: Boolean(process.env.CI),
   timeout: 30_000,

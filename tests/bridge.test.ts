@@ -9,30 +9,30 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-it.each(['request-id', 'origin', 'source', 'cue-timing'] as const)(
-  'accepts a matching timeline and rejects a reply with invalid %s',
-  (invalid) => {
-    const changed = vi.fn();
-    const send = vi.spyOn(window, 'postMessage').mockImplementation(() => {});
-    timeline = new BridgeTimeline('x', changed);
-    timeline.read('video');
-    const request = send.mock.calls[0][0] as { requestId: number };
-    const accepted = [{ startTime: 1, endTime: 3, text: 'Accepted caption.' }];
-    const response = {
-      type: 'subline:x-timeline-response',
-      requestId: request.requestId,
-      revision: 1,
-      state: { mode: 'model', language: 'en', source: accepted },
-    };
-    window.dispatchEvent(
-      new MessageEvent('message', {
-        source: window,
-        origin: location.origin,
-        data: response,
-      }),
-    );
-    expect(changed).toHaveBeenCalledOnce();
-    expect(timeline.read('video')?.source).toEqual(accepted);
+it('accepts a matching timeline and rejects replies with invalid request-id, origin, source, or cue-timing', () => {
+  const changed = vi.fn();
+  const send = vi.spyOn(window, 'postMessage').mockImplementation(() => {});
+  timeline = new BridgeTimeline('x', changed);
+  timeline.read('video');
+  const request = send.mock.calls[0][0] as { requestId: number };
+  const accepted = [{ startTime: 1, endTime: 3, text: 'Accepted caption.' }];
+  const response = {
+    type: 'subline:x-timeline-response',
+    requestId: request.requestId,
+    revision: 1,
+    state: { mode: 'model', language: 'en', source: accepted },
+  };
+  window.dispatchEvent(
+    new MessageEvent('message', {
+      source: window,
+      origin: location.origin,
+      data: response,
+    }),
+  );
+  expect(changed).toHaveBeenCalledOnce();
+  expect(timeline.read('video')?.source).toEqual(accepted);
+
+  for (const invalid of ['request-id', 'origin', 'source', 'cue-timing'] as const) {
     window.dispatchEvent(
       new MessageEvent('message', {
         source: invalid === 'source' ? null : window,
@@ -55,7 +55,7 @@ it.each(['request-id', 'origin', 'source', 'cue-timing'] as const)(
         },
       }),
     );
-    expect(changed).toHaveBeenCalledOnce();
-    expect(timeline.read('video')?.source).toEqual(accepted);
-  },
-);
+    expect(changed, invalid).toHaveBeenCalledOnce();
+    expect(timeline.read('video')?.source, invalid).toEqual(accepted);
+  }
+});

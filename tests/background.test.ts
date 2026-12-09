@@ -67,22 +67,20 @@ it('answers cache-only lookups without starting model work and reuses background
   expect(fetch).toHaveBeenCalledTimes(1);
 });
 
-it.each([
-  {
-    name: 'caption language',
-    first: { captionLanguage: 'en' },
-    second: { captionLanguage: 'ja' },
-    titles: ['Video title', 'Video title'],
-  },
-  {
-    name: 'page title',
-    first: { pageTitle: 'First video' },
-    second: { pageTitle: 'Second video' },
-    titles: ['First video', 'Second video'],
-  },
-])(
-  'keeps translations of identical text apart by $name and sends the page title',
-  async ({ first, second, titles }) => {
+it('keeps translations of identical text apart by caption language and page title and sends the page title', async () => {
+  for (const { first, second, titles } of [
+    {
+      first: { captionLanguage: 'en' },
+      second: { captionLanguage: 'ja' },
+      titles: ['Video title', 'Video title'],
+    },
+    {
+      first: { pageTitle: 'First video' },
+      second: { pageTitle: 'Second video' },
+      titles: ['First video', 'Second video'],
+    },
+  ]) {
+    vi.resetModules();
     const fetch = vi
       .fn()
       .mockImplementationOnce(async () => providerReply(['Hello'], () => '第一译文'))
@@ -105,16 +103,15 @@ it.each([
     expect(fetch).toHaveBeenCalledTimes(2);
     const prompts = fetch.mock.calls.map(([, init]) => JSON.parse(init.body).messages[0].content);
     expect(prompts).toEqual(titles.map((title) => expect.stringContaining(title)));
-  },
-);
+  }
+});
 
-it.each([undefined, 'fr'])(
-  'rejects unsupported caption language %j before Provider traffic',
-  async (captionLanguage) => {
-    const fetch = vi.fn();
-    vi.stubGlobal('fetch', fetch);
-    const send = await loadBackground({ ...consentedSettings, apiKey: 'key', model: 'model' });
-    const failure = { ok: false, failure: { kind: 'unsupported-language' } };
+it('rejects unsupported caption languages before Provider traffic', async () => {
+  const fetch = vi.fn();
+  vi.stubGlobal('fetch', fetch);
+  const send = await loadBackground({ ...consentedSettings, apiKey: 'key', model: 'model' });
+  const failure = { ok: false, failure: { kind: 'unsupported-language' } };
+  for (const captionLanguage of [undefined, 'fr']) {
     await expect(
       send({ type: 'translate', captionLanguage, pageTitle: 'Video title', text: 'Caption.' }),
     ).resolves.toEqual(failure);
@@ -128,9 +125,9 @@ it.each([undefined, 'fr'])(
         cues: packedCues(['Caption.']),
       }),
     ).resolves.toEqual(failure);
-    expect(fetch).not.toHaveBeenCalled();
-  },
-);
+  }
+  expect(fetch).not.toHaveBeenCalled();
+});
 
 async function loadBackground(saved: Settings, session = new Map<string, unknown>()) {
   let listener!: (
@@ -205,9 +202,16 @@ it('keeps credentials in the background and rejects content-script requests to u
   expect(fetch.mock.calls[0][1].headers.Authorization).toBe('Bearer trusted-secret');
 });
 
-it.each(['', 'https://other.example', MICROSOFT_ORIGIN])(
-  'sends no captions without consent to the OpenAI origin: %s',
-  async (consent) => {
+it('sends no captions without consent to the OpenAI origin', async () => {
+  const refused = {
+    ok: false,
+    failure: {
+      kind: 'error',
+      message: 'Allow subtitles to be sent to your provider in settings first.',
+    },
+  };
+  for (const consent of ['', 'https://other.example', MICROSOFT_ORIGIN]) {
+    vi.resetModules();
     const fetch = vi.fn();
     vi.stubGlobal('fetch', fetch);
     const send = await loadBackground({
@@ -216,13 +220,6 @@ it.each(['', 'https://other.example', MICROSOFT_ORIGIN])(
       model: 'model',
       providerConsent: consent,
     });
-    const refused = {
-      ok: false,
-      failure: {
-        kind: 'error',
-        message: 'Allow subtitles to be sent to your provider in settings first.',
-      },
-    };
     await expect(send({ type: 'settings' })).resolves.toMatchObject({
       data: { configured: false },
     });
@@ -240,8 +237,8 @@ it.each(['', 'https://other.example', MICROSOFT_ORIGIN])(
       }),
     ).resolves.toEqual(refused);
     expect(fetch).not.toHaveBeenCalled();
-  },
-);
+  }
+});
 
 it('starts a new page in the same tab without the pause the previous page left', async () => {
   const fetch = vi.fn(async (_url: string, init: RequestInit) =>
@@ -361,62 +358,67 @@ it('shares one translation between duplicate captions across messages', async ()
   expect(fetch).toHaveBeenCalledTimes(1);
 });
 
-it.each([
-  { name: 'font size', patch: { original: { color: '#FFFFFF', size: 36 } }, abort: false },
-  { name: 'text color', patch: { translation: { color: '#000000', size: 20 } }, abort: false },
-  { name: 'background', patch: { backgroundOpacity: 70 }, abort: false },
-  { name: 'gap', patch: { subtitleGap: 16 }, abort: false },
-  { name: 'target language', patch: { targetLanguage: 'zh-TW' }, abort: true },
-  { name: 'model', patch: { model: 'new-model' }, abort: true },
-  { name: 'credentials', patch: { apiKey: 'new-secret' }, abort: true },
-  { name: 'provider', patch: { baseUrl: 'https://other.example/v1' }, abort: true },
-  { name: 'withdrawn consent', patch: { providerConsent: '' }, abort: true },
-  { name: 'extension disabled', patch: { enabled: false }, abort: true },
-  { name: 'active platform disabled', patch: { youtube: false }, abort: true },
-  { name: 'other platform disabled', patch: { x: false }, abort: false },
-])('updates $name with the correct in-flight lifetime', async ({ patch, abort }) => {
-  let signal!: AbortSignal;
-  let finish!: (response: Response) => void;
-  const fetch = vi.fn((_url: string, init: RequestInit) => {
-    signal = init.signal!;
-    return new Promise<Response>((resolve) => {
-      finish = resolve;
-    });
-  });
-  vi.stubGlobal('fetch', fetch);
+it('updates each setting scope with the correct in-flight lifetime', async () => {
   const initial = { ...consentedSettings, apiKey: 'old-secret', model: 'model' };
-  const send = await loadBackground(initial);
-  const pending = send({
-    type: 'translate',
-    captionLanguage: 'en',
-    pageTitle: 'Video title',
-    text: 'Original.',
-  });
-  await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
-  const { saveSettings } = await import('../src/shared/storage');
-  await saveSettings({ ...initial, ...patch });
-  await vi.waitFor(() => expect(chrome.tabs.sendMessage).toHaveBeenCalledTimes(1));
-  expect(signal.aborted).toBe(abort);
-  finish(providerReply(['Original.'], () => '原来的译文'));
-  if (abort) await expect(pending).resolves.toMatchObject({ ok: false });
-  else {
-    await expect(pending).resolves.toEqual({ ok: true, data: '原来的译文' });
-    await expect(
-      send({
-        type: 'translate',
-        captionLanguage: 'en',
-        pageTitle: 'Video title',
-        text: 'Original.',
-        cacheOnly: true,
-      }),
-    ).resolves.toEqual({
-      ok: true,
-      data: '原来的译文',
+  for (const { name, patch, abort } of [
+    { name: 'font size', patch: { original: { color: '#FFFFFF', size: 36 } }, abort: false },
+    { name: 'text color', patch: { translation: { color: '#000000', size: 20 } }, abort: false },
+    { name: 'background', patch: { backgroundOpacity: 70 }, abort: false },
+    { name: 'gap', patch: { subtitleGap: 16 }, abort: false },
+    { name: 'target language', patch: { targetLanguage: 'zh-TW' }, abort: true },
+    { name: 'model', patch: { model: 'new-model' }, abort: true },
+    { name: 'credentials', patch: { apiKey: 'new-secret' }, abort: true },
+    { name: 'provider', patch: { baseUrl: 'https://other.example/v1' }, abort: true },
+    { name: 'withdrawn consent', patch: { providerConsent: '' }, abort: true },
+    { name: 'extension disabled', patch: { enabled: false }, abort: true },
+    { name: 'active platform disabled', patch: { youtube: false }, abort: true },
+    { name: 'other platform disabled', patch: { x: false }, abort: false },
+  ]) {
+    vi.useRealTimers();
+    vi.resetModules();
+    let signal!: AbortSignal;
+    let finish!: (response: Response) => void;
+    const fetch = vi.fn((_url: string, init: RequestInit) => {
+      signal = init.signal!;
+      return new Promise<Response>((resolve) => {
+        finish = resolve;
+      });
     });
+    vi.stubGlobal('fetch', fetch);
+    const send = await loadBackground(initial);
+    const pending = send({
+      type: 'translate',
+      captionLanguage: 'en',
+      pageTitle: 'Video title',
+      text: 'Original.',
+    });
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1), wait);
+    const { saveSettings } = await import('../src/shared/storage');
+    await saveSettings({ ...initial, ...patch });
+    await vi.waitFor(() => expect(chrome.tabs.sendMessage).toHaveBeenCalledTimes(1), wait);
+    expect(signal.aborted, name).toBe(abort);
+    finish(providerReply(['Original.'], () => '原来的译文'));
+    if (abort) await expect(pending, name).resolves.toMatchObject({ ok: false });
+    else {
+      await expect(pending, name).resolves.toEqual({ ok: true, data: '原来的译文' });
+      await expect(
+        send({
+          type: 'translate',
+          captionLanguage: 'en',
+          pageTitle: 'Video title',
+          text: 'Original.',
+          cacheOnly: true,
+        }),
+        name,
+      ).resolves.toEqual({
+        ok: true,
+        data: '原来的译文',
+      });
+    }
+    expect(fetch, name).toHaveBeenCalledTimes(1);
+    const update = JSON.stringify(vi.mocked(chrome.tabs.sendMessage).mock.calls);
+    expect(update, name).not.toMatch(/old-secret|new-secret|other\.example|baseUrl|apiKey/);
   }
-  expect(fetch).toHaveBeenCalledTimes(1);
-  const update = JSON.stringify(vi.mocked(chrome.tabs.sendMessage).mock.calls);
-  expect(update).not.toMatch(/old-secret|new-secret|other\.example|baseUrl|apiKey/);
 });
 
 it('retains shared work when only one consuming platform is disabled', async () => {
@@ -441,10 +443,10 @@ it('retains shared work when only one consuming platform is disabled', async () 
     { type: 'translate', captionLanguage: 'en', pageTitle: 'Video title', text: 'Shared.' },
     { url: 'https://x.com/example/status/episode', tab: { id: 2 } as chrome.tabs.Tab },
   );
-  await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+  await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1), wait);
   const { saveSettings } = await import('../src/shared/storage');
   await saveSettings({ ...initial, youtube: false });
-  await vi.waitFor(() => expect(chrome.tabs.sendMessage).toHaveBeenCalledTimes(1));
+  await vi.waitFor(() => expect(chrome.tabs.sendMessage).toHaveBeenCalledTimes(1), wait);
   expect(signal.aborted).toBe(false);
   finish(providerReply(['Shared.'], () => '共享译文'));
   await expect(x).resolves.toEqual({ ok: true, data: '共享译文' });
@@ -458,13 +460,13 @@ it('sends only an opaque translation revision, retaining it for style changes', 
   const before = await send({ type: 'settings' });
   const { saveSettings } = await import('../src/shared/storage');
   await saveSettings({ ...initial, subtitleGap: 16 });
-  await vi.waitFor(() => expect(chrome.tabs.sendMessage).toHaveBeenCalledTimes(1));
+  await vi.waitFor(() => expect(chrome.tabs.sendMessage).toHaveBeenCalledTimes(1), wait);
   const style = await send({ type: 'settings' });
   expect(style.data).toMatchObject({
     translationRevision: (before.data as { translationRevision: string }).translationRevision,
   });
   await saveSettings({ ...initial, model: 'other-private-model' });
-  await vi.waitFor(() => expect(chrome.tabs.sendMessage).toHaveBeenCalledTimes(2));
+  await vi.waitFor(() => expect(chrome.tabs.sendMessage).toHaveBeenCalledTimes(2), wait);
   const provider = await send({ type: 'settings' });
   expect(provider.data).not.toMatchObject({
     translationRevision: (before.data as { translationRevision: string }).translationRevision,
@@ -600,11 +602,12 @@ const window = (time: number, texts: string[]) => ({
 const batch = (prefix: string) =>
   Array.from({ length: translationBatchLimit }, (_, index) => `${prefix}${index}`);
 const openai = (texts: string[]) => texts.map((text) => `OpenAI ${text}`);
-const wait = { timeout: 3000 };
+const wait = { timeout: 3000, interval: 1 };
 
-it.each([false, true])(
-  'recovers the stopped current caption while its old cacheOnly=%s request waits',
-  async (cacheOnly) => {
+it('recovers the stopped current caption while its old cacheOnly or active request waits', async () => {
+  for (const cacheOnly of [false, true]) {
+    vi.useRealTimers();
+    vi.resetModules();
     const { sent, answer } = dualProvider();
     const send = await loadBackground(dualSettings);
     const opening = send(window(0, batch('A')));
@@ -671,8 +674,8 @@ it.each([false, true])(
     expect(sent(false).filter((text) => text === 'Current')).toHaveLength(1);
     answer(false);
     await next;
-  },
-);
+  }
+});
 
 it('runs Microsoft beside OpenAI again after a seek until OpenAI covers the new window', async () => {
   const session = new Map<string, unknown>();
@@ -728,9 +731,10 @@ it('runs Microsoft beside OpenAI again after a seek until OpenAI covers the new 
   expect(sent(true)).toEqual([...batch('A'), ...batch('X')]);
 });
 
-it.each([false, true])(
-  'keeps Microsoft for the new window when the landing finishes before the seek ends, same text in flight=%s',
-  async (inFlight) => {
+it('keeps Microsoft for the new window when the landing finishes before the seek ends', async () => {
+  for (const inFlight of [false, true]) {
+    vi.useRealTimers();
+    vi.resetModules();
     const { sent, answer } = dualProvider();
     const send = await loadBackground(dualSettings);
     const opening = send(window(0, batch('A')));
@@ -763,8 +767,8 @@ it.each([false, true])(
     await vi.waitFor(() => expect(sent(false)).toEqual(expect.arrayContaining(batch('X'))), wait);
     answer(false);
     await expect(seeked).resolves.toEqual({ ok: true, data: openai(batch('X')) });
-  },
-);
+  }
+});
 
 it('takes OpenAI translations from the cache after a seek and asks Microsoft only for the rest', async () => {
   const { sent, answer } = dualProvider();
@@ -908,9 +912,10 @@ it('shows the Microsoft translation while the OpenAI send window is full', async
   });
 });
 
-it.each(['OpenAI', 'Microsoft'])(
-  'keeps Microsoft enabled after an abandoned %s cache lookup finishes',
-  async (provider) => {
+it('keeps Microsoft enabled after an abandoned OpenAI or Microsoft cache lookup finishes', async () => {
+  for (const provider of ['OpenAI', 'Microsoft'] as const) {
+    vi.useRealTimers();
+    vi.resetModules();
     vi.useFakeTimers();
     const session = sessionStorage();
     vi.stubGlobal('chrome', { storage: { session } });
@@ -963,8 +968,8 @@ it.each(['OpenAI', 'Microsoft'])(
     answer(false);
     answer(true);
     await Promise.all([landing, following]);
-  },
-);
+  }
+});
 
 it('keeps the DOM landing fallback queued when a pre-seek OpenAI result finishes', async () => {
   vi.useFakeTimers();

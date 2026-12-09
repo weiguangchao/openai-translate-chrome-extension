@@ -22,12 +22,12 @@ async function cacheEnvironment(extension: boolean) {
     getItem: (key: string) => stored.get(key) ?? null,
     setItem,
   });
+  vi.resetModules();
   return { stored, get, set, setItem, cache: await import('../src/shared/storage') };
 }
 
-it.each([true, false])(
-  'persists and refreshes complete model lists across reloads with extension=%s',
-  async (extension) => {
+it('persists, refreshes, and isolates model lists by URL and API key in both extension and preview storage', async () => {
+  for (const extension of [true, false]) {
     const { stored, cache } = await cacheEnvironment(extension);
     await cache.saveCachedModels(provider, ['model-a', 'model-b', 'model-a']);
     vi.resetModules();
@@ -42,30 +42,21 @@ it.each([true, false])(
     expect(stored.size).toBe(1);
     expect([...stored.keys()][0]).toMatch(/^subline\.models\.v1\.[a-f0-9]{64}$/);
     expect(JSON.stringify([...stored])).not.toContain(provider.apiKey);
-  },
-);
 
-it.each([true, false])(
-  'keeps caches separate for each provider URL and API key with extension=%s',
-  async (extension) => {
-    const { cache } = await cacheEnvironment(extension);
     const otherUrl = { ...provider, baseUrl: 'https://provider.example/other/v1' };
     const otherKey = { ...provider, apiKey: 'another-cache-key' };
-    await cache.saveCachedModels(provider, ['model-a']);
-    await expect(cache.loadCachedModels(otherUrl)).resolves.toEqual([]);
-    await expect(cache.loadCachedModels(otherKey)).resolves.toEqual([]);
-    await cache.saveCachedModels(otherUrl, ['model-b']);
-    await cache.saveCachedModels(otherKey, ['model-c']);
-    await expect(cache.loadCachedModels(provider)).resolves.toEqual(['model-a']);
-    await expect(cache.loadCachedModels(otherUrl)).resolves.toEqual(['model-b']);
-    await expect(cache.loadCachedModels(otherKey)).resolves.toEqual(['model-c']);
-  },
-);
+    await expect(reopened.loadCachedModels(otherUrl)).resolves.toEqual([]);
+    await expect(reopened.loadCachedModels(otherKey)).resolves.toEqual([]);
+    await reopened.saveCachedModels(otherUrl, ['model-e']);
+    await reopened.saveCachedModels(otherKey, ['model-f']);
+    await expect(reopened.loadCachedModels(otherUrl)).resolves.toEqual(['model-e']);
+    await expect(reopened.loadCachedModels(otherKey)).resolves.toEqual(['model-f']);
+  }
+});
 
-it.each([true, false])(
-  'ignores invalid cache entries and incomplete credentials with extension=%s',
-  async (extension) => {
-    const { stored, cache } = await cacheEnvironment(extension);
+it('ignores invalid cache entries/credentials and preserves last list on write failures', async () => {
+  for (const extension of [true, false]) {
+    const { stored, cache, set, setItem } = await cacheEnvironment(extension);
     await cache.saveCachedModels(provider, ['model-a']);
     const key = [...stored.keys()][0];
     const malformed = [' model-a ', null, {}, 42, '', 'model-a', 'model-b'];
@@ -75,13 +66,7 @@ it.each([true, false])(
     await expect(cache.loadCachedModels(provider)).resolves.toEqual([]);
     await expect(cache.loadCachedModels({ ...provider, baseUrl: 'invalid' })).resolves.toEqual([]);
     await expect(cache.loadCachedModels({ ...provider, apiKey: '' })).resolves.toEqual([]);
-  },
-);
 
-it.each([true, false])(
-  'reports a failed cache write without replacing the last successful list with extension=%s',
-  async (extension) => {
-    const { cache, set, setItem } = await cacheEnvironment(extension);
     await cache.saveCachedModels(provider, ['model-a']);
     if (extension) set.mockRejectedValueOnce(new Error('Quota exceeded'));
     else
@@ -92,5 +77,5 @@ it.each([true, false])(
       'could not be cached locally',
     );
     await expect(cache.loadCachedModels(provider)).resolves.toEqual(['model-a']);
-  },
-);
+  }
+});

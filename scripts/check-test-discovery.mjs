@@ -35,16 +35,10 @@ try {
     file: path.relative(process.cwd(), file).split(path.sep).join('/'),
     projectName,
   }));
-  const typed = collected.filter(({ projectName }) => projectName === 'types');
-  assert.deepEqual(
-    typed.map(({ file }) => file).sort(),
-    formal,
-    'The types project must type-check every formal test exactly once',
-  );
-  collected.splice(
-    0,
-    collected.length,
-    ...collected.filter(({ projectName }) => projectName !== 'types'),
+  const tsconfig = JSON.parse(await readFile('tsconfig.json', 'utf8'));
+  assert.ok(
+    Array.isArray(tsconfig.include) && tsconfig.include.includes('tests'),
+    'tsconfig.json must include tests so tsc --noEmit type-checks every formal test',
   );
   assert.deepEqual(
     collected.map(({ file }) => file).sort(),

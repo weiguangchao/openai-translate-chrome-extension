@@ -98,38 +98,33 @@ it('counts playing time on either side of a pause without freezing DOM debounce'
   expect(translator.state).toBe('loading');
 });
 
-it.each(['clear', 'release'] as const)(
-  'does not carry a resume into the next caption after %s',
-  async (method) => {
+it('does not carry a resume into the next caption after clear, release, blank interval, or caption switch', async () => {
+  for (const method of ['clear', 'release'] as const) {
     translator.notePlayback(true);
     translator.notePlayback(false);
     translator[method]();
     translator.show({ ...frame, text: 'Next caption' });
     await flush();
     expect(connect).not.toHaveBeenCalled();
-  },
-);
-
-it('does not recover a caption that first appears after resuming in a blank interval', async () => {
+  }
   translator.notePlayback(true);
   translator.clear();
   translator.notePlayback(false);
-  translator.show({ ...frame, text: 'Next caption' });
+  translator.show({ ...frame, text: 'Another caption' });
   await flush();
   expect(connect).not.toHaveBeenCalled();
-});
-
-it('keeps recovery bound to the caption that was present at resume', async () => {
   translator.notePlayback(true);
   translator.notePlayback(false);
-  translator.show({ ...frame, text: 'Next caption' });
+  translator.show({ ...frame, text: 'Third caption' });
   await flush();
   expect(connect).not.toHaveBeenCalled();
 });
 
-it.each(['failure', 'timeout', 'success'] as const)(
-  'retains the supplemental translation when the original later returns %s',
-  async (result) => {
+it('retains the supplemental translation when the original later returns failure, timeout, or success', async () => {
+  for (const result of ['failure', 'timeout', 'success'] as const) {
+    translator.reset();
+    translator.notePlayback(false);
+    translator.show(frame);
     await flush();
     await resume();
     pair.server.postMessage({ type: 'translation', translation: '微软先完成' });
@@ -146,13 +141,13 @@ it.each(['failure', 'timeout', 'success'] as const)(
           },
     );
     await flush();
-    expect(translator.state).toBe('ready');
+    expect(translator.state, result).toBe('ready');
     expect(render).toHaveBeenLastCalledWith({
       original: frame.text,
       line: { kind: 'ready', translation: '微软先完成' },
     });
-  },
-);
+  }
+});
 
 it('keeps the original failure pending only while a sent supplement can succeed', async () => {
   await flush();

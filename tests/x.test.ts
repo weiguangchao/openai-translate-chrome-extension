@@ -301,50 +301,54 @@ function captionSource(kind: 'HLS' | 'native') {
   };
 }
 
-it.each(['HLS', 'native'] as const)('follows a track switch on the %s source', async (kind) => {
-  const source = captionSource(kind);
-  const [first, second] = source.captions;
-  controller = new CaptionController(
-    createXPlatform,
-    publicSettings({ ...settings, targetLanguage: source.targetLanguage }),
-  );
-  await playTo(source.video, 3);
-  expect(lines()?.[1].textContent).toBe(`译文 ${first}`);
-  expect(downloads(/\.m3u8|\.vtt/)).toHaveLength(source.downloads);
-  source.select(1);
-  await vi.advanceTimersByTimeAsync(5000);
-  expect(lines()?.[0].textContent).toBe(second);
-  expect(lines()?.[1].textContent).toBe(`译文 ${second}`);
-});
-
-it.each(['HLS', 'native'] as const)(
-  'hides lines and stops prefetch while %s captions are off',
-  async (kind) => {
+it('follows track switches and hides lines while captions are off on both HLS and native sources', async () => {
+  for (const kind of ['HLS', 'native'] as const) {
+    controller?.destroy();
+    controller = undefined;
+    document.body.innerHTML = '';
+    requested.length = 0;
+    vi.mocked(fetch).mockClear();
     const source = captionSource(kind);
-    const [first, , later] = source.captions;
+    const [first, second, later] = source.captions;
     controller = new CaptionController(
       createXPlatform,
       publicSettings({ ...settings, targetLanguage: source.targetLanguage }),
     );
     await playTo(source.video, 3);
     expect(lines()?.[1].textContent).toBe(`译文 ${first}`);
+    expect(downloads(/\.m3u8|\.vtt/)).toHaveLength(source.downloads);
+    source.select(1);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(lines()?.[0].textContent).toBe(second);
+    expect(lines()?.[1].textContent).toBe(`译文 ${second}`);
+
+    source.select(0);
+    await vi.advanceTimersByTimeAsync(1200);
+    expect(lines()?.[1].textContent).toBe(`译文 ${first}`);
     source.select(-1);
     await vi.advanceTimersByTimeAsync(1200);
     expect(lines()?.[0].hidden).toBe(true);
     expect(lines()?.[1].hidden).toBe(true);
     const count = requested.length;
-    await playTo(source.video, 33);
+    source.video.currentTime = 33;
+    source.video.dispatchEvent(new Event('timeupdate'));
+    await vi.advanceTimersByTimeAsync(5000);
     expect(requested).toHaveLength(count);
+    expect(requested.flatMap((request) => request.texts)).not.toContain(later);
     source.select(0);
     await vi.advanceTimersByTimeAsync(4000);
+    expect(requested.flatMap((request) => request.texts)).toContain(later);
     expect(lines()?.[0].textContent).toBe(later);
     expect(lines()?.[1].textContent).toBe(`译文 ${later}`);
-  },
-);
+  }
+});
 
-it.each([-1, 0])(
-  'honors the initial HLS selection %s before prefetching a conflicting native track',
-  async (selection) => {
+it('honors initial HLS selection (-1 or 0) before prefetching a conflicting native track', async () => {
+  for (const selection of [-1, 0]) {
+    controller?.destroy();
+    controller = undefined;
+    document.body.innerHTML = '';
+    requested.length = 0;
     const { video, hls } = addPlayer('a', { top: 0, bottom: 360 }, false, [track('a', 'zh-Hans')]);
     hls.subtitleTrack = selection;
     Object.defineProperty(video, 'textTracks', {
@@ -375,8 +379,8 @@ it.each([-1, 0])(
       expect(lines()?.[0].textContent).toBe('字幕 1');
       expect(lines()?.[1].textContent).toBe('译文 字幕 1');
     }
-  },
-);
+  }
+});
 
 it('follows the playing, most visible video and moves the overlay when another one takes over', async () => {
   const first = addPlayer('a', { top: -200, bottom: 160 }, true);
@@ -474,12 +478,15 @@ it('uses the selected HLS language for hidden live cues when the playlist cannot
   expect(lines()?.[1].textContent).toBe('译文 Live cue');
 });
 
-it.each([
-  { language: '', original: null, translated: 'Unsupported subtitle language', texts: [] },
-  { language: 'EN', original: 'Live cue', translated: '译文 Live cue', texts: [['Live cue']] },
-])(
-  'uses the showing native track with language %j when the X player adapter is unavailable',
-  async ({ language, original, translated, texts }) => {
+it('uses the showing native track when the X player adapter is unavailable across empty and supported languages', async () => {
+  for (const { language, original, translated, texts } of [
+    { language: '', original: null, translated: 'Unsupported subtitle language', texts: [] },
+    { language: 'EN', original: 'Live cue', translated: '译文 Live cue', texts: [['Live cue']] },
+  ]) {
+    controller?.destroy();
+    controller = undefined;
+    document.body.innerHTML = '';
+    requested.length = 0;
     const { video } = addPlayer('a', { top: 0, bottom: 360 }, false);
     Reflect.deleteProperty(video.parentElement!, '__reactFiber$test');
     Object.defineProperty(video, 'textTracks', {
@@ -502,8 +509,8 @@ it.each([
     expect(lines()?.[1].textContent).toBe(translated);
     expect(video.classList.contains('subline-native')).toBe(true);
     expect(downloads(/\.m3u8|\.vtt/)).toEqual([]);
-  },
-);
+  }
+});
 
 it('prefetches loaded native X captions before they appear and after seeking without an HLS controller', async () => {
   const { video } = addPlayer('a', { top: 0, bottom: 360 }, false);

@@ -12,18 +12,17 @@ const githubCaptions = [
   'reverting merges and having downtime that is measured in days.',
 ];
 
-it.each(['asr', 'authored'] as const)(
-  'times each caption of a long sentence from the original %s word timestamps',
-  async (kind) => {
+it('times each caption of a long sentence from the original asr and authored word timestamps', async () => {
+  for (const kind of ['asr', 'authored'] as const) {
     const cues = await parseYoutubeCaptions(githubCaptionTrack, kind, 'en');
-    expect(cues).toEqual([
+    expect(cues, kind).toEqual([
       { startTime: 0, endTime: 1.5, text: githubCaptions[0] },
       { startTime: 1.5, endTime: 4.5, text: githubCaptions[1] },
       { startTime: 4.5, endTime: 7.75, text: githubCaptions[2] },
       { startTime: 7.75, endTime: 11, text: githubCaptions[3] },
     ]);
-  },
-);
+  }
+});
 
 it('maps normalized whitespace back to the timed source blocks', async () => {
   const cues = await parseYoutubeCaptions(
@@ -149,31 +148,33 @@ it('joins ASR fragments, uses word timestamps within a cue and preserves the fin
   ]);
 });
 
-it.each([
-  {
-    kind: 'authored' as const,
-    expected: [{ startTime: 1, endTime: 5, text: 'This field behind me will become a city.' }],
-  },
-  {
-    kind: 'asr' as const,
-    expected: [
-      { startTime: 1, endTime: 2, text: 'This field behind me' },
-      { startTime: 3.2, endTime: 5, text: 'will become a city.' },
-    ],
-  },
-])('handles a pause within punctuated $kind dialogue', async ({ kind, expected }) => {
-  expect(
-    await parseYoutubeCaptions(
-      {
-        events: [
-          { tStartMs: 1000, dDurationMs: 1000, segs: [{ utf8: 'This field behind me' }] },
-          { tStartMs: 3200, dDurationMs: 1800, segs: [{ utf8: 'will become a city.' }] },
-        ],
-      },
+it('handles a pause within punctuated authored and asr dialogue', async () => {
+  for (const { kind, expected } of [
+    {
+      kind: 'authored' as const,
+      expected: [{ startTime: 1, endTime: 5, text: 'This field behind me will become a city.' }],
+    },
+    {
+      kind: 'asr' as const,
+      expected: [
+        { startTime: 1, endTime: 2, text: 'This field behind me' },
+        { startTime: 3.2, endTime: 5, text: 'will become a city.' },
+      ],
+    },
+  ])
+    expect(
+      await parseYoutubeCaptions(
+        {
+          events: [
+            { tStartMs: 1000, dDurationMs: 1000, segs: [{ utf8: 'This field behind me' }] },
+            { tStartMs: 3200, dDurationMs: 1800, segs: [{ utf8: 'will become a city.' }] },
+          ],
+        },
+        kind,
+        'en',
+      ),
       kind,
-      'en',
-    ),
-  ).toEqual(expected);
+    ).toEqual(expected);
 });
 
 it('preserves simultaneous authored lines and removes duplicate drawing layers', async () => {
@@ -200,40 +201,42 @@ it('preserves simultaneous authored lines and removes duplicate drawing layers',
   ]);
 });
 
-it.each([
-  {
-    segments: [{ utf8: 'First person keeps talking.' }],
-    first: 'First person keeps talking.',
-    second: 'Second person answers.',
-  },
-  {
-    segments: [
-      { utf8: 'First person keeps', tOffsetMs: 0 },
-      { utf8: ' talking', tOffsetMs: 1000 },
-    ],
-    first: 'First person keeps talking',
-    second: 'while the second person answers',
-  },
-])('preserves staggered authored overlaps for $first', async ({ segments, first, second }) => {
-  const cues = await parseYoutubeCaptions(
+it('preserves staggered authored overlaps with or without word offsets', async () => {
+  for (const { segments, first, second } of [
     {
-      events: [
-        { tStartMs: 1000, dDurationMs: 4000, segs: segments },
-        { tStartMs: 3000, dDurationMs: 4000, segs: [{ utf8: second }] },
-      ],
+      segments: [{ utf8: 'First person keeps talking.' }],
+      first: 'First person keeps talking.',
+      second: 'Second person answers.',
     },
-    'authored',
-    'en',
-  );
-  expect(cues).toEqual([
-    { startTime: 1, endTime: 5, text: first },
-    { startTime: 3, endTime: 7, text: second },
-  ]);
-  expect(playbackCues(timedCaptions(cues), 4)).toContainEqual({
-    text: `${first}\n${second}`,
-    start: 3,
-    end: 5,
-  });
+    {
+      segments: [
+        { utf8: 'First person keeps', tOffsetMs: 0 },
+        { utf8: ' talking', tOffsetMs: 1000 },
+      ],
+      first: 'First person keeps talking',
+      second: 'while the second person answers',
+    },
+  ]) {
+    const cues = await parseYoutubeCaptions(
+      {
+        events: [
+          { tStartMs: 1000, dDurationMs: 4000, segs: segments },
+          { tStartMs: 3000, dDurationMs: 4000, segs: [{ utf8: second }] },
+        ],
+      },
+      'authored',
+      'en',
+    );
+    expect(cues).toEqual([
+      { startTime: 1, endTime: 5, text: first },
+      { startTime: 3, endTime: 7, text: second },
+    ]);
+    expect(playbackCues(timedCaptions(cues), 4)).toContainEqual({
+      text: `${first}\n${second}`,
+      start: 3,
+      end: 5,
+    });
+  }
 });
 
 it('uses pauses in unpunctuated word timings and leaves silence between sentences', async () => {

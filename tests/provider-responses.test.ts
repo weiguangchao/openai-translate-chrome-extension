@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { DEFAULT_SETTINGS, type CaptionTranslationSettings } from '../src/shared/settings';
+import { providerSendWindowMs } from '../src/shared/tuning';
 import { translationReply } from './fixtures/provider';
 
 const settings: CaptionTranslationSettings = {
@@ -22,57 +23,55 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-it.each([
-  '第一行\n\n第二段',
-  'OpenAI',
-  '[[placeholder]]\n保留占位符',
-  'Use <think> and </think> tags.',
-  '```ts\nconst value = "{{text}}";\n```',
-  '{"results":[{"id":0,"translation":"literal JSON"}]}',
-])('preserves translated content and meaningful formatting: %s', async (translation) => {
-  vi.stubGlobal(
-    'fetch',
-    vi.fn(async () => translationReply(translation)),
-  );
-  const published = vi.fn();
-  await expect(translateCaptionBatch(settings, ['OpenAI'], undefined, published)).resolves.toEqual([
-    translation,
-  ]);
-  expect(published.mock.calls).toEqual([[0, translation]]);
+it('preserves translated content and meaningful formatting', async () => {
+  for (const translation of [
+    '第一行\n\n第二段',
+    'OpenAI',
+    '[[placeholder]]\n保留占位符',
+    'Use <think> and </think> tags.',
+    '```ts\nconst value = "{{text}}";\n```',
+    '{"results":[{"id":0,"translation":"literal JSON"}]}',
+  ]) {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => translationReply(translation)),
+    );
+    const published = vi.fn();
+    const pending = translateCaptionBatch(settings, ['OpenAI'], undefined, published);
+    await vi.advanceTimersByTimeAsync(providerSendWindowMs);
+    await expect(pending, translation).resolves.toEqual([translation]);
+    expect(published.mock.calls).toEqual([[0, translation]]);
+  }
 });
 
-it('reads text content parts without displaying reasoning', async () => {
+it('reads text content parts without displaying or substituting reasoning', async () => {
   vi.stubGlobal(
     'fetch',
-    vi.fn(async () =>
-      Response.json({
-        choices: [
-          {
-            message: {
-              content: [
-                { type: 'thinking', text: 'draft' },
-                { type: 'text', text: '[[p0]]\n第一行\n' },
-                { type: 'text', text: '第二行' },
-              ],
-              reasoning_content: 'draft',
+    vi
+      .fn()
+      .mockResolvedValueOnce(
+        Response.json({
+          choices: [
+            {
+              message: {
+                content: [
+                  { type: 'thinking', text: 'draft' },
+                  { type: 'text', text: '[[p0]]\n第一行\n' },
+                  { type: 'text', text: '第二行' },
+                ],
+                reasoning_content: 'draft',
+              },
             },
-          },
-        ],
-      }),
-    ),
+          ],
+        }),
+      )
+      .mockResolvedValueOnce(
+        Response.json({
+          choices: [{ message: { content: null, reasoning_content: '[[p0]]\n草稿' } }],
+        }),
+      ),
   );
   await expect(translateCaptionBatch(settings, ['One.'])).resolves.toEqual(['第一行\n第二行']);
-});
-
-it('does not substitute reasoning for an absent translation', async () => {
-  vi.stubGlobal(
-    'fetch',
-    vi.fn(async () =>
-      Response.json({
-        choices: [{ message: { content: null, reasoning_content: '[[p0]]\n草稿' } }],
-      }),
-    ),
-  );
   await expect(translateCaptionBatch(settings, ['One.'])).resolves.toBeNull();
 });
 
@@ -110,10 +109,16 @@ it('translates eight independent captions in one request and maps out-of-order i
   expect(published.mock.calls).toEqual(translations.map((text, index) => [index, text]));
 });
 
-it('accepts one echoed [[source_end]] line at the end of the reply', async () => {
+it('accepts echoed [[source_end]] and single-caption replies without an id line', async () => {
   vi.stubGlobal(
     'fetch',
-    vi.fn(async () => translationReply('[[p1]]\n第二项\n[[p0]]\n第一项\n[[source_end]]', false)),
+    vi
+      .fn()
+      .mockResolvedValueOnce(
+        translationReply('[[p1]]\n第二项\n[[p0]]\n第一项\n[[source_end]]', false),
+      )
+      .mockResolvedValueOnce(translationReply('标准-6导弹解决了这个问题。', false))
+      .mockResolvedValueOnce(translationReply('标准-6导弹解决了这个问题。\n[[source_end]]', false)),
   );
   const published = vi.fn();
   await expect(
@@ -123,56 +128,50 @@ it('accepts one echoed [[source_end]] line at the end of the reply', async () =>
     [0, '第一项'],
     [1, '第二项'],
   ]);
-});
-
-it.each(['标准-6导弹解决了这个问题。', '标准-6导弹解决了这个问题。\n[[source_end]]'])(
-  'accepts a reply to one caption without its id line: %j',
-  async (content) => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () => translationReply(content, false)),
-    );
-    const published = vi.fn();
+  for (let index = 0; index < 2; index++) {
+    const single = vi.fn();
     await expect(
       translateCaptionBatch(
         settings,
         ['The Standard Missile 6 solves this problem.'],
         undefined,
-        published,
+        single,
       ),
     ).resolves.toEqual(['标准-6导弹解决了这个问题。']);
-    expect(published.mock.calls).toEqual([[0, '标准-6导弹解决了这个问题。']]);
-  },
-);
+    expect(single.mock.calls).toEqual([[0, '标准-6导弹解决了这个问题。']]);
+  }
+});
 
-it.each([
-  [['One.'], '[[p0]]\n'],
-  [['One.'], ' '],
-  [['One.'], '字'.repeat(5001)],
-  [['One.'], '[[p1]]\n第一项'],
-  [['One', 'Two'], '第一项\n第二项'],
-  [['One.'], '[[p0]]\n '],
-  [['One.'], '[[p0]]\n' + '字'.repeat(5001)],
-  [['One', 'Two'], '[[p0]]\n第一项'],
-  [['One', 'Two'], '[[p0]]\n第一项\n[[source_end]]\n[[p1]]\n第二项'],
-  [['One', 'Two'], '[[p0]]\n第一项\n[[p1]]\n第二项\n[[source_end]]\n[[source_end]]'],
-  [['One', 'Two'], '[[p0]]\n第一项\n[[p0]]\n重复'],
-  [['One', 'Two'], '[[p0]]\n第一项\n[[p2]]\n未知'],
-  [['One', 'Two'], '[[p00]]\n第一项\n[[p1]]\n第二项'],
-  [['One', 'Two'], '说明\n[[p0]]\n第一项\n[[p1]]\n第二项'],
-  [['One', 'Two'], '```\n[[p0]]\n第一项\n[[p1]]\n第二项\n```'],
-  [['One', 'Two'], '[[p0]]\n第一项\n[[p1]]\n'],
-  [['One', 'Two'], '[[p0]]\n第一项\n[[p1]]\n' + '字'.repeat(5001)],
-])(
-  'rejects a bad reply to %j without publishing partial captions or retrying, case %#',
-  async (sources, content) => {
+it('rejects malformed replies without publishing partial captions or retrying', async () => {
+  for (const [sources, content] of [
+    [['One.'], '[[p0]]\n'],
+    [['One.'], ' '],
+    [['One.'], '字'.repeat(5001)],
+    [['One.'], '[[p1]]\n第一项'],
+    [['One', 'Two'], '第一项\n第二项'],
+    [['One.'], '[[p0]]\n '],
+    [['One.'], '[[p0]]\n' + '字'.repeat(5001)],
+    [['One', 'Two'], '[[p0]]\n第一项'],
+    [['One', 'Two'], '[[p0]]\n第一项\n[[source_end]]\n[[p1]]\n第二项'],
+    [['One', 'Two'], '[[p0]]\n第一项\n[[p1]]\n第二项\n[[source_end]]\n[[source_end]]'],
+    [['One', 'Two'], '[[p0]]\n第一项\n[[p0]]\n重复'],
+    [['One', 'Two'], '[[p0]]\n第一项\n[[p2]]\n未知'],
+    [['One', 'Two'], '[[p00]]\n第一项\n[[p1]]\n第二项'],
+    [['One', 'Two'], '说明\n[[p0]]\n第一项\n[[p1]]\n第二项'],
+    [['One', 'Two'], '```\n[[p0]]\n第一项\n[[p1]]\n第二项\n```'],
+    [['One', 'Two'], '[[p0]]\n第一项\n[[p1]]\n'],
+    [['One', 'Two'], '[[p0]]\n第一项\n[[p1]]\n' + '字'.repeat(5001)],
+  ] as const) {
     const fetch = vi.fn(async () => translationReply(content, false));
     vi.stubGlobal('fetch', fetch);
     const published = vi.fn();
+    const pending = translateCaptionBatch(settings, [...sources], undefined, published);
+    await vi.advanceTimersByTimeAsync(providerSendWindowMs);
     await expect(
-      translateCaptionBatch(settings, sources, undefined, published),
+      pending,
+      `${JSON.stringify(sources)} -> ${content.slice(0, 40)}`,
     ).resolves.toBeNull();
     expect(published).not.toHaveBeenCalled();
     expect(fetch).toHaveBeenCalledTimes(1);
-  },
-);
+  }
+});

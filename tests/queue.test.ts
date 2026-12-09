@@ -84,15 +84,14 @@ it('caches content the Provider leaves unchanged', async () => {
   expect(fetch).toHaveBeenCalledTimes(1);
 });
 
-it.each([
-  {
-    language: 'en-US',
-    message: 'Provider returned an invalid response stream. Unable to translate.',
-  },
-  { language: 'zh-CN', message: 'Provider 回复非法信息流，无法翻译' },
-])(
-  'rejects an invalid result without retrying or caching it ($language)',
-  async ({ language, message }) => {
+it('rejects an invalid result without retrying or caching it in English and Chinese', async () => {
+  for (const { language, message } of [
+    {
+      language: 'en-US',
+      message: 'Provider returned an invalid response stream. Unable to translate.',
+    },
+    { language: 'zh-CN', message: 'Provider 回复非法信息流，无法翻译' },
+  ]) {
     vi.resetModules();
     vi.stubGlobal('navigator', { language });
     ({ TranslationQueue } = await import('../src/extension/queue'));
@@ -103,8 +102,8 @@ it.each([
     await vi.advanceTimersByTimeAsync(3000);
     expect(fetch).toHaveBeenCalledTimes(1);
     await expect(queue.lookup(settings, 'Broken.')).resolves.toBeNull();
-  },
-);
+  }
+});
 
 it('shares pending work within the send budget and serves a completed cue from the cache', async () => {
   const { fetch, requests, batches } = pendingProvider();
@@ -167,12 +166,12 @@ it('translates the next caption after a timeout without pausing or retrying that
   expect(fetch).toHaveBeenCalledTimes(3);
 });
 
-it.each([
-  { status: 401, message: 'The API Key is invalid or expired.' },
-  { status: 500, message: 'Provider request failed' },
-])(
-  'keeps the HTTP $status failure while it backs off after a prefetch',
-  async ({ status, message }) => {
+it('keeps HTTP 401 and 500 failures while backing off after a prefetch', async () => {
+  for (const { status, message } of [
+    { status: 401, message: 'The API Key is invalid or expired.' },
+    { status: 500, message: 'Provider request failed' },
+  ]) {
+    vi.stubGlobal('chrome', { storage: { session: sessionStorage() } });
     const fetch = vi.fn().mockResolvedValue(new Response('', { status }));
     vi.stubGlobal('fetch', fetch);
     const queue = new TranslationQueue();
@@ -191,9 +190,10 @@ it.each([
     expect(fetch).toHaveBeenCalledTimes(1);
     queue.reset();
     fetch.mockResolvedValue(providerReply(['Visible'], () => '可见'));
+    await vi.advanceTimersByTimeAsync(providerSendWindowMs);
     await expect(queue.request('tab', settings, 'Visible')).resolves.toBe('可见');
-  },
-);
+  }
+});
 
 it('does not cache a failed request, but still serves cached cues while the provider backs off', async () => {
   const fetch = vi
@@ -352,13 +352,14 @@ it('drops an unsent pack at the seek position until a settled snapshot arrives',
   expect(batches().slice(3)).toEqual([['Landing'], ['After']]);
 });
 
-it.each([
-  { jumps: [5], interval: 0 },
-  { jumps: [5, 10, 15, 20, 25], interval: 400 },
-  { jumps: [30, 25, 0], interval: 0 },
-])(
-  'reuses whole in-flight batches and keeps the send budget through $jumps',
-  async ({ jumps, interval }) => {
+it('reuses whole in-flight batches and keeps the send budget through single, stepped, and return seeks', async () => {
+  for (const { jumps, interval } of [
+    { jumps: [5], interval: 0 },
+    { jumps: [5, 10, 15, 20, 25], interval: 400 },
+    { jumps: [30, 25, 0], interval: 0 },
+  ]) {
+    vi.stubGlobal('chrome', { storage: { session: sessionStorage() } });
+    await vi.advanceTimersByTimeAsync(providerSendWindowMs);
     const sends: { at: number; texts: string[]; signal: AbortSignal }[] = [];
     vi.stubGlobal(
       'fetch',
@@ -402,8 +403,8 @@ it.each([
         sends.filter((send) => at <= send.at && send.at < at + providerSendWindowMs).length,
       ).toBeLessThanOrEqual(translationSendsPerSecond);
     queue.reset();
-  },
-);
+  }
+});
 
 it('reuses a sent landing batch and resolves every member from the original response', async () => {
   const { batches, reply } = pendingProvider();
@@ -829,39 +830,38 @@ it('keeps whole sent packs through snapshot refreshes even after their cues leav
   ).toHaveLength(1);
 });
 
-it.each([
-  { kind: 'request', action: 'hold' },
-  { kind: 'request', action: 'release' },
-  { kind: 'request', action: 'reset' },
-  { kind: 'prefetch', action: 'hold' },
-  { kind: 'prefetch', action: 'release' },
-  { kind: 'prefetch', action: 'reset' },
-])('drops a $kind cancelled by $action during a session lookup', async ({ kind, action }) => {
-  const { fetch } = pendingProvider();
-  const session = sessionStorage();
-  vi.stubGlobal('chrome', { storage: { session } });
-  const read = session.get.getMockImplementation()!;
-  let resume!: () => void;
-  const blocked = new Promise<void>((resolve) => {
-    resume = resolve;
-  });
-  session.get.mockImplementationOnce(async (keys) => {
-    await blocked;
-    return read(keys);
-  });
-  const queue = new TranslationQueue();
-  const pending =
-    kind === 'request'
-      ? queue.request('tab', settings, 'Old').catch(() => null)
-      : queue.prefetch('tab', settings, packedCues(['Old']));
-  await flush();
-  expect(session.get).toHaveBeenCalled();
-  if (action === 'hold') queue.hold('tab', 20);
-  else if (action === 'release') queue.release(['tab']);
-  else queue.reset();
-  resume();
-  await expect(pending).resolves.toEqual(kind === 'request' ? null : [null]);
-  expect(fetch).not.toHaveBeenCalled();
+it('drops requests and prefetches cancelled by hold, release, or reset during a session lookup', async () => {
+  for (const kind of ['request', 'prefetch'] as const) {
+    for (const action of ['hold', 'release', 'reset'] as const) {
+      const { fetch } = pendingProvider();
+      const session = sessionStorage();
+      vi.stubGlobal('chrome', { storage: { session } });
+      const read = session.get.getMockImplementation()!;
+      let resume!: () => void;
+      const blocked = new Promise<void>((resolve) => {
+        resume = resolve;
+      });
+      session.get.mockImplementationOnce(async (keys) => {
+        await blocked;
+        return read(keys);
+      });
+      const queue = new TranslationQueue();
+      const pending =
+        kind === 'request'
+          ? queue.request('tab', settings, 'Old').catch(() => null)
+          : queue.prefetch('tab', settings, packedCues(['Old']));
+      await flush();
+      expect(session.get).toHaveBeenCalled();
+      if (action === 'hold') queue.hold('tab', 20);
+      else if (action === 'release') queue.release(['tab']);
+      else queue.reset();
+      resume();
+      await expect(pending, `${kind}/${action}`).resolves.toEqual(
+        kind === 'request' ? null : [null],
+      );
+      expect(fetch).not.toHaveBeenCalled();
+    }
+  }
 });
 
 it('keeps a caption paused when the session lookup finishes, then sends it on resume', async () => {
