@@ -124,9 +124,12 @@ async function contentRequest(
   }
   if (type === 'translate') {
     requireEnabled(platform);
-    const { text, cacheOnly, captionLanguage, pageTitle } = readTranslateRequest(message);
+    const { text, cacheOnly, landing, captionLanguage, pageTitle } = readTranslateRequest(message);
     const effective = { ...settings, captionLanguage, pageTitle };
-    return cacheOnly ? queue.lookup(effective, text) : queue.request(consumer, effective, text);
+    if (cacheOnly) return queue.lookup(effective, text);
+    return landing
+      ? queue.prepare(consumer, effective, text)
+      : queue.request(consumer, effective, text);
   }
   throw new Error(
     t(

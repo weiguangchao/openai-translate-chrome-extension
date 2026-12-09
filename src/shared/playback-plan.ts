@@ -56,9 +56,9 @@ export function planPlayback(input: {
     .slice(0, planSentenceCap);
   const requests: PlannedRequest[] = [];
   let index = 0;
-  if (ordered.length && slack(ordered[0]) < typical) {
-    requests.push({ cues: ordered.slice(0, 1), atRisk: true });
-    index = 1;
+  while (index < ordered.length && slack(ordered[index]) < typical) {
+    requests.push({ cues: ordered.slice(index, index + 1), atRisk: true });
+    index++;
   }
   while (index < ordered.length && slack(ordered[index]) < buffer) {
     let size = 1;

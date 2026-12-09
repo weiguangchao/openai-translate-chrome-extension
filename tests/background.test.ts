@@ -735,6 +735,44 @@ it('runs Microsoft beside OpenAI again after a seek until OpenAI covers the new 
   expect(sent(true)).toEqual([...batch('A'), ...batch('X')]);
 });
 
+it.each([false, true])(
+  'keeps Microsoft for the new window when the landing finishes before the seek ends, same text in flight=%s',
+  async (inFlight) => {
+    const { sent, answer } = dualProvider();
+    const send = await loadBackground(dualSettings);
+    const opening = send(window(0, batch('A')));
+    await vi.waitFor(() => expect(sent(true)).toEqual(batch('A')), wait);
+    answer(false);
+    answer(true);
+    await opening;
+
+    const landing = {
+      type: 'translate',
+      captionLanguage: 'en',
+      pageTitle: 'Video title',
+      text: 'Landing',
+    };
+    if (inFlight) {
+      void send(landing);
+      await vi.waitFor(() => expect(sent(false)).toContain('Landing'), wait);
+    }
+    await send({ type: 'prefetch-hold', time: 600 });
+    const prepared = send({ ...landing, landing: true });
+    await vi.waitFor(() => expect(sent(false)).toContain('Landing'), wait);
+    answer(false);
+    await expect(prepared).resolves.toEqual({ ok: true, data: 'OpenAI Landing' });
+
+    await expect(send(landing)).resolves.toEqual({ ok: true, data: 'OpenAI Landing' });
+    const seeked = send(window(600, batch('X')));
+    await vi.advanceTimersByTimeAsync(providerSendWindowMs);
+    await vi.waitFor(() => expect(sent(true)).toEqual([...batch('A'), ...batch('X')]), wait);
+    answer(true);
+    await vi.waitFor(() => expect(sent(false)).toEqual(expect.arrayContaining(batch('X'))), wait);
+    answer(false);
+    await expect(seeked).resolves.toEqual({ ok: true, data: openai(batch('X')) });
+  },
+);
+
 it('takes OpenAI translations from the cache after a seek and asks Microsoft only for the rest', async () => {
   const { sent, answer } = dualProvider();
   const send = await loadBackground(dualSettings);

@@ -166,6 +166,15 @@ export class CaptionController {
     return this.translator.hasTranslation(caption.text);
   }
 
+  private requestLanding(source: CaptionSource, video: HTMLVideoElement): void {
+    if (source.kind !== 'timeline' || source.mode !== 'model' || video.paused) return;
+    if ((source.id ?? video.currentSrc) !== this.source) return;
+    const language = source.language === null ? null : supportedLanguage(source.language);
+    const text = captionAt(timedCaptions(source.cues), video.currentTime);
+    if (!language || !text) return;
+    this.translator.prepare(text, language, this.platform.title());
+  }
+
   private tick(completedSeek = false): void {
     this.shown = null;
     this.advance(completedSeek);
@@ -222,7 +231,10 @@ export class CaptionController {
     }
     const time = video.currentTime;
     if (video.seeking) {
-      if (!this.hasReadyCaption(source, time)) this.translator.clear();
+      if (!this.hasReadyCaption(source, time)) {
+        this.translator.clear();
+        this.requestLanding(source, video);
+      }
       return;
     }
     const track = selectedTrack(video);

@@ -113,7 +113,8 @@ export class TranslationQueue {
     const onProviderTranslation = options?.onProviderTranslation;
     if (!onProviderTranslation) return job.promise;
     return job.promise.then((translation) => {
-      if (job.ready && this.consumers.get(consumer)?.current === key) onProviderTranslation();
+      if (job.ready && this.consumers.get(consumer) === state && state.current === key)
+        onProviderTranslation();
       return translation;
     });
   }
@@ -721,6 +722,11 @@ export class HybridTranslationQueue {
 
   cancelFallback(): void {
     this.microsoft.cancelFallback();
+  }
+
+  prepare(consumer: string, settings: CaptionTranslationSettings, text: string): Promise<string> {
+    const queue = settings.provider === 'microsoft' ? this.microsoft : this.openai;
+    return queue.request(consumer, settings, text);
   }
 
   request(consumer: string, settings: CaptionTranslationSettings, text: string): Promise<string> {

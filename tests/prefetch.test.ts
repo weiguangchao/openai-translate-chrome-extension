@@ -114,7 +114,7 @@ it('ignores native target tracks and keeps translating the source track', async 
   await advance(2);
   expect(targetTrack.mode).toBe('disabled');
   expect(sourceTrack.mode).toBe('showing');
-  expect(requested).toEqual([['First cue.'], ['Second cue.', 'Third cue.']]);
+  expect(requested).toEqual([['First cue.'], ['Second cue.'], ['Third cue.']]);
   await finish({ 'First cue.': 'Provider 译文' });
   expect(translated()?.textContent).toBe('Provider 译文');
 });
@@ -327,6 +327,41 @@ it.each(['timeout', '500'] as const)(
   },
 );
 
+it('sends the landing caption while the player is still seeking and reuses it after landing', async () => {
+  controller = new CaptionController(createTestPlatform, publicSettings(saved));
+  await advance(3);
+  const sent = requested.length;
+  Object.defineProperty(video, 'seeking', { configurable: true, value: true });
+  video.currentTime = 80;
+  video.dispatchEvent(new Event('seeking'));
+  await vi.advanceTimersByTimeAsync(150);
+  expect(requested.slice(sent)).toEqual([['After seeking.']]);
+  expect(original()?.hidden).toBe(true);
+  expect(translated()?.hidden).toBe(true);
+  Object.defineProperty(video, 'seeking', { value: false });
+  video.dispatchEvent(new Event('seeked'));
+  await vi.advanceTimersByTimeAsync(0);
+  expect(requested.slice(sent)).toEqual([['After seeking.']]);
+  await finish({ 'After seeking.': '跳转后的字幕' });
+  expect(translated()?.textContent).toBe('跳转后的字幕');
+});
+
+it('does not send the landing caption while a paused player seeks', async () => {
+  controller = new CaptionController(createTestPlatform, publicSettings(saved));
+  await advance(3);
+  const sent = requested.length;
+  Object.defineProperty(video, 'paused', { value: true });
+  video.dispatchEvent(new Event('pause'));
+  Object.defineProperty(video, 'seeking', { configurable: true, value: true });
+  video.currentTime = 80;
+  video.dispatchEvent(new Event('seeking'));
+  await vi.advanceTimersByTimeAsync(150);
+  Object.defineProperty(video, 'seeking', { value: false });
+  video.dispatchEvent(new Event('seeked'));
+  await vi.advanceTimersByTimeAsync(2000);
+  expect(requested.slice(sent)).toEqual([]);
+});
+
 it('keeps sent requests running and prioritizes the landing when the send window opens', async () => {
   const dense = Array.from({ length: 30 }, (_, index) => ({
     startTime: 2 + index * 2,
@@ -476,17 +511,17 @@ it('invalidates the old translation when the same video element loads a differen
     publicSettings(saved),
   );
   await advance(2);
-  expect(requested).toEqual([['First cue.'], ['Second cue.', 'Third cue.']]);
+  expect(requested).toEqual([['First cue.'], ['Second cue.'], ['Third cue.']]);
   Object.defineProperty(video, 'currentSrc', { value: 'https://media.example/next.mp4' });
   title = 'New video';
   video.dispatchEvent(new Event('loadedmetadata'));
   await vi.advanceTimersByTimeAsync(0);
-  const [old] = pending.splice(0, 2);
+  const [old] = pending.splice(0, 3);
   old.resolve(providerReply(old.texts, () => '旧视频字幕'));
   await vi.advanceTimersByTimeAsync(0);
   expect(translated()?.textContent).not.toContain('旧视频字幕');
   await vi.advanceTimersByTimeAsync(400);
-  expect(requested.slice(2).flat()).toContain('First cue.');
+  expect(requested.slice(3).flat()).toContain('First cue.');
   await finish({ 'First cue.': '新视频字幕' });
   expect(translated()?.textContent).toBe('新视频字幕');
 });

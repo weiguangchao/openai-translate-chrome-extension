@@ -46,13 +46,34 @@ it('reaches further into the video at 1.5x because the buffer is measured in wal
   const requests = planPlayback({ time: 0, rate: 1.5, cues: cues(12) });
   expect(texts(requests)).toEqual([
     ['Cue 1'],
-    ['Cue 2', 'Cue 3'],
-    ['Cue 4', 'Cue 5'],
-    ['Cue 6', 'Cue 7'],
-    ['Cue 8', 'Cue 9'],
-    ['Cue 10', 'Cue 11'],
+    ['Cue 2'],
+    ['Cue 3', 'Cue 4'],
+    ['Cue 5', 'Cue 6'],
+    ['Cue 7', 'Cue 8'],
+    ['Cue 9', 'Cue 10'],
   ]);
   expect(requests[1].atRisk).toBe(true);
+});
+
+it('sends every caption due within the typical reply time on its own', () => {
+  const samples = Array(latencySampleLimit).fill(5000);
+  const requests = planPlayback({ time: 0, rate: 2, cues: cues(12, 2, 1), samples });
+  expect(texts(requests).slice(0, 6)).toEqual([
+    ['Cue 1'],
+    ['Cue 2'],
+    ['Cue 3'],
+    ['Cue 4'],
+    ['Cue 5'],
+    ['Cue 6', 'Cue 7', 'Cue 8', 'Cue 9', 'Cue 10'],
+  ]);
+  expect(requests.slice(0, 6).map((request) => request.atRisk)).toEqual([
+    true,
+    true,
+    true,
+    true,
+    true,
+    false,
+  ]);
 });
 
 it('leaves a cue that is about to leave the screen to the visible caption request', () => {
