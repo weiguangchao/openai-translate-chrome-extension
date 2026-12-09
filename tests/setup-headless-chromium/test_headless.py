@@ -215,7 +215,7 @@ class Headless(unittest.TestCase):
         env.write_text("OPENAI_BASE_URL=http://example.com/v1\nOPENAI_MODEL=m\nOPENAI_API_KEY=k\n")
         for extra, message in [(["--provider", "openai"], "--provider-env"),
                                (["--provider", "openai", "--provider-env", str(env)], "OPENAI_BASE_URL"),
-                               (["--provider", "microsoft", "--microsoft-fallback"], "--provider openai")]:
+                               (["--microsoft-fallback"], "--provider openai")]:
             with self.subTest(extra=extra):
                 result = subprocess.run(self.command(sys.executable, extension, *extra),
                                         cwd=REPO, capture_output=True, text=True, timeout=15)

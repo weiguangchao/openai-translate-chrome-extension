@@ -102,15 +102,11 @@ it('preserves independent edits from stale drafts and serializes writes across c
   expect(JSON.stringify([...first.stored])).not.toContain(saved.apiKey);
 });
 
-it('defaults a fresh install to Microsoft and requires consent to its origin', async () => {
+it('defaults a fresh install to an unconfigured OpenAI-compatible service', async () => {
   const { loadSettings } = await openStorage();
   const settings = await loadSettings();
-  expect(settings.provider).toBe('microsoft');
+  expect(settings.provider).toBe('openai');
   expect(settings.apiKey).toBe('');
-  expect(publicSettings(settings).configured).toBe(false);
-  expect(
-    publicSettings({ ...settings, providerConsent: 'https://edge.microsoft.com' }).configured,
-  ).toBe(true);
   expect(
     publicSettings({ ...settings, providerConsent: 'https://api.openai.com' }).configured,
   ).toBe(false);
@@ -144,28 +140,16 @@ it.each(['plaintext', 'encrypted'] as const)(
   },
 );
 
-it('keeps OpenAI credentials when selecting Microsoft and persists the selected provider', async () => {
+it('moves settings saved with Microsoft selected to the OpenAI-compatible service', async () => {
   const { loadSettings, saveSettings } = await openStorage();
-  await saveSettings({ ...saved, provider: 'openai' });
-  await saveSettings({ provider: 'microsoft', providerConsent: 'https://edge.microsoft.com' });
-  expect(await loadSettings()).toMatchObject({
+  await saveSettings({
+    ...saved,
     provider: 'microsoft',
-    apiKey: saved.apiKey,
-    model: saved.model,
+    providerConsent: 'https://edge.microsoft.com',
   });
-  expect(await saveSettings({ provider: 'openai' })).toMatchObject({
-    provider: 'openai',
-    apiKey: saved.apiKey,
-    model: saved.model,
-  });
-});
-
-it('requests host access for the selected Microsoft provider instead of the stored OpenAI address', async () => {
-  const { allowApiHost } = await openStorage();
-  const request = vi.fn().mockResolvedValue(true);
-  vi.stubGlobal('chrome', { ...chrome, permissions: { request } });
-  await allowApiHost({ ...DEFAULT_SETTINGS, baseUrl: 'https://unused.example/v1' });
-  expect(request).toHaveBeenCalledExactlyOnceWith({ origins: ['https://edge.microsoft.com/*'] });
+  const loaded = await loadSettings();
+  expect(loaded).toMatchObject({ provider: 'openai', apiKey: saved.apiKey, model: saved.model });
+  expect(publicSettings(loaded).configured).toBe(false);
 });
 
 it('requests Microsoft host access when OpenAI uses it as a temporary translator', async () => {

@@ -1,5 +1,6 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { build } from 'esbuild';
+import { build as buildPages } from 'vite';
 import { renderIcons, toAlphaSvg } from './build-icons.mjs';
 
 const builtAt = new Date();
@@ -10,6 +11,20 @@ const buildDate = [
 ].join('');
 const LOCAL_NAME = `Subline · ${buildDate}`;
 const alpha = process.argv.includes('--alpha');
+
+await buildPages({
+  define: { __SUBLINE_BUILD_DATE__: alpha ? JSON.stringify(buildDate) : 'undefined' },
+});
+
+const alphaLogo = {
+  name: 'alpha-logo',
+  setup(build) {
+    build.onLoad({ filter: /\.svg$/ }, async ({ path }) => ({
+      contents: toAlphaSvg(await readFile(path, 'utf8')),
+      loader: 'text',
+    }));
+  },
+};
 
 await build({
   entryPoints: ['src/extension/background.ts'],
@@ -31,6 +46,7 @@ for (const [entry, output] of [
     bundle: true,
     format: 'iife',
     loader: { '.svg': 'text' },
+    plugins: alpha ? [alphaLogo] : [],
     target: 'chrome120',
     minify: true,
   });

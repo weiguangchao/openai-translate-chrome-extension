@@ -58,7 +58,7 @@ export type PublicSettings = Omit<Settings, 'apiKey' | 'baseUrl' | 'model' | 'pr
   translationRevision: string;
 };
 export const DEFAULT_SETTINGS: Settings = {
-  provider: 'microsoft',
+  provider: 'openai',
   enabled: true,
   baseUrl: 'https://api.openai.com/v1',
   apiKey: '',
@@ -78,15 +78,6 @@ export const STORAGE_KEY = 'subline.settings.v1';
 export function normalizeSettings(value: unknown): Settings {
   const input = value && typeof value === 'object' ? (value as Partial<Settings>) : {};
   const result = structuredClone(DEFAULT_SETTINGS);
-  if (input.provider === 'openai' || input.provider === 'microsoft')
-    result.provider = input.provider;
-  else if (
-    input.apiKey ||
-    input.model ||
-    input.providerConsent ||
-    (typeof input.baseUrl === 'string' && input.baseUrl !== DEFAULT_SETTINGS.baseUrl)
-  )
-    result.provider = 'openai';
   for (const key of ['enabled', 'translationOnly', 'youtube', 'x'] as const)
     if (typeof input[key] === 'boolean') result[key] = input[key];
   for (const key of ['baseUrl', 'apiKey', 'model', 'providerConsent'] as const)

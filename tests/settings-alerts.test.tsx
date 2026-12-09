@@ -187,9 +187,8 @@ it('discards edits across pages while keeping the persisted settings intact', as
 it('opens a linked section and keeps drafts when browser history changes sections', async () => {
   await render('service');
   expect(document.querySelector('h1')?.textContent).toBe('Translation service');
-  await act(async () =>
-    document.querySelector<HTMLInputElement>('input[value="microsoft"]')!.click(),
-  );
+  const temporary = () => document.querySelectorAll<HTMLInputElement>('.consent-check input')[1];
+  await act(async () => temporary().click());
   await navigate('General');
   await click('[aria-label="Enable subtitles"]');
   await act(async () => {
@@ -197,7 +196,7 @@ it('opens a linked section and keeps drafts when browser history changes section
     window.dispatchEvent(new HashChangeEvent('hashchange'));
   });
   expect(document.querySelector('h1')?.textContent).toBe('Translation service');
-  expect(document.querySelector<HTMLInputElement>('input[value="microsoft"]')?.checked).toBe(true);
+  expect(temporary().checked).toBe(true);
   await click('.discard-button');
   await navigate('General');
   expect(
@@ -233,7 +232,7 @@ it.each([
     if (setup) expect(document.querySelector('.settings-column')?.firstElementChild).toBe(shortcut);
     await act(async () => shortcut.click());
     expect(document.querySelector('h1')?.textContent).toBe('Translation service');
-    expect(document.querySelector<HTMLInputElement>('input[value="openai"]')?.checked).toBe(true);
+    expect(document.querySelector('#base-url')).not.toBeNull();
     expect(saveSettings).not.toHaveBeenCalled();
   },
 );

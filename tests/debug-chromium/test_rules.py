@@ -392,7 +392,7 @@ class LoadedBuild(unittest.TestCase):
         self.dist.mkdir()
         (self.dist / "manifest.json").write_text(json.dumps({"name": "Subline"}))
         record = {"extension": str(self.dist), "fingerprint": live.fingerprint(self.dist), "launcher_pid": 4242,
-                  "provider": {"kind": "microsoft", "origins": ["https://edge.microsoft.com/*"]}}
+                  "provider": {"kind": "openai", "origins": ["https://api.openai.com/*"]}}
         for name, value in (("STATE", self.root / "holder.json"), ("LAUNCH", record)):
             patcher = patch.object(live, name, value)
             patcher.start()
@@ -409,7 +409,7 @@ class LoadedBuild(unittest.TestCase):
 
     def test_status_reports_the_provider_and_a_build_changed_since_loading(self):
         reply = self.status()
-        self.assertEqual(reply["provider"]["kind"], "microsoft")
+        self.assertEqual(reply["provider"]["kind"], "openai")
         self.assertFalse(reply["build"]["stale"])
         (self.dist / "background.js").write_text("rebuilt")
         self.assertTrue(self.status()["build"]["stale"])

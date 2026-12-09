@@ -2,7 +2,7 @@
 
 ## 项目介绍
 
-Subline 是一个 Chrome 扩展，在 YouTube 和 X 的播放器中显示原文字幕和译文。它读取视频已有的字幕，默认通过 Microsoft Translate 翻译，也可切换到自己的 OpenAI 兼容 API。微软翻译无需 API Key，使用 OpenAI 兼容服务时需要 API Key 和可用的模型。
+Subline 是一个 Chrome 扩展，在 YouTube 和 X 的播放器中显示原文字幕和译文。它读取视频已有的字幕，通过你自己的 OpenAI 兼容 API 翻译，需要 API Key 和可用的模型。
 
 ## 项目功能
 
@@ -27,11 +27,11 @@ Subline 是一个 Chrome 扩展，在 YouTube 和 X 的播放器中显示原文�
 
 2. 在 Chrome 地址栏打开 `chrome://extensions`，开启「开发者模式」。
 3. 点击「加载已解压的扩展程序」，选择项目中的 `dist/` 文件夹。
-4. 确认扩展列表中出现 `Subline · YYYYMMDD`，日期为打包机器的本地日期，例如 `Subline · 20260505`，然后刷新已经打开的视频页面。
+4. 确认扩展列表中出现 `Subline · YYYYMMDD`，日期为打包机器的本地日期，例如 `Subline · 20260505`，设置页的版本号也显示为同一日期，例如 `20260505`，然后刷新已经打开的视频页面。
 
 ## 使用
 
-1. 点击扩展图标，再点击弹窗右上角的设置图标。在「常规设置」的 Provider 下拉框中选择翻译服务。新用户默认使用 Microsoft Translate，已有 OpenAI 配置会保留。选择 OpenAI Chat Completions 时填写以下信息。
+1. 点击扩展图标，再点击弹窗右上角的设置图标。在「翻译服务」中配置 OpenAI 兼容 API，已有 OpenAI 配置会保留。填写以下信息。
    - `Base URL` 是包含版本路径的接口根地址，例如 `https://api.openai.com/v1`。
    - `API Key` 是你的翻译服务密钥。
    - `Model ID` 是服务商提供的模型标识，可手动填写或获取模型列表后选择。

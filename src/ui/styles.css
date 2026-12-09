@@ -241,7 +241,7 @@ code {
   white-space: nowrap;
 }
 .app-header .brand {
-  padding: 0 10px;
+  padding-left: 10px;
 }
 .app-header nav {
   display: flex;
@@ -657,82 +657,6 @@ input[aria-invalid='true']:focus {
 }
 .text-button:hover {
   text-decoration-color: currentColor;
-}
-.provider-options {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-}
-.provider-options + .field {
-  margin-top: 24px;
-}
-.provider-option {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 4px;
-  min-height: 76px;
-  padding: 16px 16px 16px 46px;
-  border: 1px solid var(--line-strong);
-  border-radius: 12px;
-  background: var(--surface);
-  cursor: pointer;
-  transition: border-color 0.15s;
-}
-.provider-option::before {
-  content: '';
-  position: absolute;
-  left: 16px;
-  top: 50%;
-  width: 18px;
-  height: 18px;
-  margin-top: -9px;
-  border-radius: 50%;
-  border: 1.5px solid var(--subtle);
-  background: #fff;
-  box-sizing: border-box;
-  transition: border 0.15s;
-}
-.provider-option:hover:not(:has(input:disabled, input:checked)) {
-  border-color: #bdbcc9;
-}
-.provider-option input {
-  position: absolute;
-  opacity: 0;
-  width: 1px;
-  height: 1px;
-}
-.provider-option:has(input:checked) {
-  border-color: var(--brand);
-  box-shadow: inset 0 0 0 1px var(--brand);
-}
-.provider-option:has(input:checked)::before {
-  border: 5px solid var(--brand);
-}
-.provider-option:has(input:focus-visible) {
-  outline: 2px solid var(--brand);
-  outline-offset: 3px;
-}
-.provider-option:has(input:disabled) {
-  cursor: default;
-  opacity: 0.5;
-}
-.provider-option-title {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  font-size: 14px;
-  font-weight: 600;
-}
-.provider-option-title svg {
-  display: none;
-}
-.provider-option-detail {
-  font-size: 12px;
-  color: var(--muted);
-  font-weight: 400;
 }
 .data-notice {
   margin-top: 24px;
@@ -2024,17 +1948,6 @@ code.popup-model-id {
     padding: 10px;
     gap: 8px;
     font-size: 12px;
-  }
-  .provider-options {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 10px;
-  }
-  .provider-option {
-    min-height: 68px;
-    padding: 12px 14px 12px 44px;
-  }
-  .provider-option::before {
-    left: 14px;
   }
   .service-shortcut {
     padding: 14px 16px;

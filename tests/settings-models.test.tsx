@@ -149,46 +149,26 @@ it('keeps fetched models usable but reports that persistence failed', async () =
   expect(document.querySelector<HTMLButtonElement>('.fetch-button')!.disabled).toBe(false);
 });
 
-async function chooseProvider(value: string) {
-  await act(async () => {
-    document.querySelector<HTMLInputElement>(`input[name="provider"][value="${value}"]`)!.click();
-  });
-}
-
-it('shows Microsoft by default and tests without an API key or model', async () => {
+it('offers only the OpenAI-compatible service and requires its API key on a fresh install', async () => {
   settings = structuredClone(DEFAULT_SETTINGS);
-  vi.mocked(apiAction).mockResolvedValue('译文');
   await render();
-  expect(document.querySelector<HTMLInputElement>('input[name="provider"]:checked')!.value).toBe(
-    'microsoft',
-  );
-  expect(document.querySelector('#api-key')).toBeNull();
-  expect(document.querySelector('#model')).toBeNull();
-  expect(document.querySelector('#base-url')).toBeNull();
+  expect(document.querySelector('input[name="provider"]')).toBeNull();
+  expect(document.querySelector('#base-url')).not.toBeNull();
+  expect(document.querySelector('#api-key')).not.toBeNull();
   await act(async () => document.querySelector<HTMLButtonElement>('.test-button')!.click());
-  expect(allowApiHost).toHaveBeenCalledWith(settings);
-  expect(apiAction).toHaveBeenCalledWith('test', settings);
-  expect(document.querySelector('.connection-badge')!.textContent).toContain('Test passed');
+  expect(apiAction).not.toHaveBeenCalled();
+  expect(document.querySelector('[aria-label="Connection test"]')?.textContent).toBe(
+    'Not configured',
+  );
 });
 
-it('restores the OpenAI fields after switching away and back', async () => {
-  await render();
-  await chooseProvider('microsoft');
-  expect(document.querySelector('#api-key')).toBeNull();
-  expect(document.querySelector('.consent-check')!.textContent).toContain('edge.microsoft.com');
-  await chooseProvider('openai');
-  expect(document.querySelector<HTMLInputElement>('#api-key')!.value).toBe('test-key');
-  expect(document.querySelector<HTMLSelectElement>('#model')!.value).toBe('chosen-model');
-  expect(document.querySelector<HTMLInputElement>('#base-url')!.value).toBe(settings.baseUrl);
-});
-
-it('requires a fresh connection test after switching providers away and back', async () => {
+it('requires a fresh connection test after the Base URL changes away and back', async () => {
   vi.mocked(apiAction).mockResolvedValue('译文');
   await render();
   await act(async () => document.querySelector<HTMLButtonElement>('.test-button')!.click());
   expect(document.querySelector('[aria-label="Connection test"]')?.textContent).toBe('Test passed');
-  await chooseProvider('microsoft');
-  await chooseProvider('openai');
+  await edit('base-url', 'https://other.example/v1');
+  await edit('base-url', settings.baseUrl);
   expect(document.querySelector('[aria-label="Connection test"]')?.textContent).toBe(
     'Not tested this session',
   );
