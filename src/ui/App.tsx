@@ -854,10 +854,10 @@ export function App() {
                             }}
                           />
                           {t(
-                            '我同意将字幕原文发送到 Microsoft 作为临时翻译',
-                            'I agree to send subtitle text to Microsoft for temporary translations',
-                            '我同意將字幕原文傳送到 Microsoft 作為臨時翻譯',
-                            '一時的な翻訳のため、字幕の原文を Microsoft に送信することに同意します',
+                            '我同意将字幕原文也发送到 Microsoft，以便更快显示译文',
+                            'I agree to also send subtitle text to Microsoft so translations can appear sooner',
+                            '我同意將字幕原文也傳送到 Microsoft，以便更快顯示譯文',
+                            '翻訳を早く表示するため、字幕の原文を Microsoft にも送信することに同意します',
                           )}
                         </label>
                       </div>
@@ -1138,10 +1138,10 @@ export function App() {
                         </li>
                         <li>
                           {t(
-                            'Subline 没有自己的服务器。字幕直接发送给所选翻译服务；开启临时翻译并额外同意后，也会发送给 Microsoft。OpenAI 接口还会接收视频标题作为翻译参考。设置保存在本机，API Key 加密保存。',
-                            'Subline has no servers of its own. Subtitles go directly to your chosen service, and to Microsoft if you also consent to temporary translations. OpenAI-compatible services also receive the video title as context. Settings stay on your device, and your API Key is encrypted.',
-                            'Subline 沒有自己的伺服器。字幕會直接傳送給所選的翻譯服務；開啟臨時翻譯並另外同意後，也會傳送給 Microsoft。OpenAI API 還會接收影片標題作為翻譯參考。設定儲存在本機，API Key 加密儲存。',
-                            'Subline は独自のサーバーを持ちません。字幕は選択した翻訳サービスに直接送信され、一時的な翻訳を有効にして追加で同意した場合は Microsoft にも送信されます。OpenAI 互換 API には翻訳の参考として動画タイトルも送信されます。設定はこのデバイスに保存され、API Key は暗号化されます。',
+                            'Subline 没有自己的服务器。字幕直接发送给所选翻译服务；如另行同意，也可能发送给 Microsoft。OpenAI 接口还会接收视频标题作为翻译参考。设置保存在本机，API Key 加密保存。',
+                            'Subline has no servers of its own. Subtitles go directly to your chosen service, and may also go to Microsoft if you opt in separately. OpenAI-compatible services also receive the video title as context. Settings stay on your device, and your API Key is encrypted.',
+                            'Subline 沒有自己的伺服器。字幕會直接傳送給所選的翻譯服務；如另行同意，也可能傳送給 Microsoft。OpenAI API 還會接收影片標題作為翻譯參考。設定儲存在本機，API Key 加密儲存。',
+                            'Subline は独自のサーバーを持ちません。字幕は選択した翻訳サービスに直接送信され、別途同意した場合は Microsoft にも送信されることがあります。OpenAI 互換 API には翻訳の参考として動画タイトルも送信されます。設定はこのデバイスに保存され、API Key は暗号化されます。',
                           )}
                         </li>
                       </ul>
