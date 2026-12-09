@@ -39,7 +39,7 @@ These steps build the extension from source and install it in Chrome. You need C
    - `Model ID` is the model identifier from your provider. Type it in, or fetch the model list and pick one.
 2. Choose the translation language, accept sending subtitle text under Data use, and save. When Chrome asks for site access, allow the extension to connect to the selected translation service.
 3. Open a video with subtitles on YouTube or X, and turn on the source subtitles in the player.
-4. Click the extension icon and turn on Enable subtitles. The popup can also switch the translation language or show the translation only.
+4. Click the extension icon and turn on Enable subtitles. In the popup, you can also choose a Translation language or select Translation only under Display mode.
 
 The source language comes from the subtitle track selected in the video. When the source and translation languages are the same, the extension shows only the source and sends no translation request. For an unsupported source language, the extension shows "Unsupported subtitle language" and sends no translation request.
 
