@@ -266,7 +266,9 @@ test('settings: linked sections and browser history preserve a draft across all 
     await expect(p.settingsPage.getByRole('heading', { level: 1 })).toHaveText(
       'Translation service',
     );
-    const temporary = p.settingsPage.getByRole('checkbox', { name: /temporary translations/ });
+    const temporary = p.settingsPage.getByRole('checkbox', {
+      name: /also send subtitle text to Microsoft/,
+    });
     await temporary.check();
     await p.settingsPage.getByRole('button', { name: 'General', exact: true }).click();
     await p.settingsPage.getByRole('switch', { name: 'Enable subtitles' }).click();

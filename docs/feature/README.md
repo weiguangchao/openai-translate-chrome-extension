@@ -90,7 +90,7 @@ Source references: [endpoint and settings validation](../../src/shared/settings.
 
 ### Temporary Microsoft translations
 
-The user can also enable "I agree to send subtitle text to Microsoft for temporary translations". Saving this setting requests site access for Microsoft as well. Microsoft requests send source captions, the source language, and the target language to `edge.microsoft.com`; results in a batch correspond to captions in input order.
+The user can also enable "I agree to also send subtitle text to Microsoft so translations can appear sooner". Saving this setting requests site access for Microsoft as well. Microsoft requests send source captions, the source language, and the target language to `edge.microsoft.com`; results in a batch correspond to captions in input order.
 
 Subline can then request translations from OpenAI and Microsoft at the same time. The first valid result can supply the current caption. OpenAI continues its work. Once OpenAI has translated every caption in the current prefetch window, further Microsoft prefetch requests stop until seeking allows them again for the new position.
 
