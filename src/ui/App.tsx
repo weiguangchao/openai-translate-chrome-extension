@@ -41,6 +41,7 @@ import {
 import {
   GithubMark,
   CaptionMode,
+  extensionVersion,
   LanguageSelect,
   Logo,
   Select,
@@ -151,12 +152,7 @@ export function App() {
   const [connection, setConnection] = useState<ConnectionTest>({ kind: 'untested' });
   const dirty = ready && JSON.stringify(settings) !== JSON.stringify(saved);
   const current = PAGES.find((item) => item.id === page)!;
-  const fingerprint = JSON.stringify([
-    settings.provider,
-    settings.baseUrl,
-    settings.apiKey,
-    settings.model,
-  ]);
+  const fingerprint = JSON.stringify([settings.baseUrl, settings.apiKey, settings.model]);
   const testKind =
     connection.kind !== 'untested' && connection.fingerprint === fingerprint
       ? connection.kind
@@ -246,8 +242,8 @@ export function App() {
 
   function update<K extends keyof Settings>(key: K, value: Settings[K]) {
     setSettings((previous) => ({ ...previous, [key]: value }));
-    if (key === 'baseUrl' || key === 'provider') setBaseUrlError('');
-    if (key === 'provider' || key === 'baseUrl' || key === 'apiKey' || key === 'model')
+    if (key === 'baseUrl') setBaseUrlError('');
+    if (key === 'baseUrl' || key === 'apiKey' || key === 'model')
       setConnection({ kind: 'untested' });
     if (key === 'baseUrl' || key === 'apiKey') setModels([]);
   }
@@ -280,10 +276,7 @@ export function App() {
   async function save() {
     if (!validateServiceUrl()) return;
     try {
-      const permission =
-        settings.provider === 'microsoft' || settings.apiKey.trim()
-          ? allowApiHost(settings)
-          : Promise.resolve();
+      const permission = settings.apiKey.trim() ? allowApiHost(settings) : Promise.resolve();
       setBusy('save');
       await permission;
       const normalized = {
@@ -342,7 +335,7 @@ export function App() {
     }
     if (kind === 'test') setConnection({ kind: 'testing', fingerprint });
     try {
-      if (settings.provider === 'openai' && !settings.apiKey.trim())
+      if (!settings.apiKey.trim())
         throw new Error(
           t(
             '请先填写 API Key，再连接翻译服务。',
@@ -420,10 +413,8 @@ export function App() {
       </span>
       <span className="service-shortcut-meta">
         <span className="service-shortcut-value">
-          <span>
-            {settings.provider === 'microsoft' ? 'Microsoft Translate' : copy.openaiCompatible}
-          </span>
-          {settings.provider === 'openai' && settings.model.trim() && (
+          <span>{copy.openaiCompatible}</span>
+          {settings.model.trim() && (
             <span className="service-shortcut-model" title={settings.model}>
               {settings.model}
             </span>
@@ -577,6 +568,26 @@ export function App() {
                 {page === 'general' && (
                   <>
                     {setupNeeded && serviceShortcut}
+                    <Section title={t('界面', 'Interface', '介面', 'インターフェース')}>
+                      <div className="field setting-row">
+                        <label htmlFor="ui-language">
+                          {t('界面语言', 'Interface language', '介面語言', '表示言語')}
+                        </label>
+                        <Select
+                          id="ui-language"
+                          value={settings.uiLanguage || language}
+                          onChange={(value) => {
+                            if (isUiLanguage(value)) update('uiLanguage', value);
+                          }}
+                        >
+                          {UI_LANGUAGES.map((option) => (
+                            <option key={option.value} value={option.value} lang={option.value}>
+                              {option.label}
+                            </option>
+                          ))}
+                        </Select>
+                      </div>
+                    </Section>
                     <Section title={copy.subtitles}>
                       <div className="enable-panel">
                         <div>
@@ -636,238 +647,164 @@ export function App() {
                         </div>
                       </div>
                     </Section>
-                    <Section title={t('界面', 'Interface', '介面', 'インターフェース')}>
-                      <div className="field setting-row">
-                        <label htmlFor="ui-language">
-                          {t('界面语言', 'Interface language', '介面語言', '表示言語')}
-                        </label>
-                        <Select
-                          id="ui-language"
-                          value={settings.uiLanguage || language}
-                          onChange={(value) => {
-                            if (isUiLanguage(value)) update('uiLanguage', value);
-                          }}
-                        >
-                          {UI_LANGUAGES.map((option) => (
-                            <option key={option.value} value={option.value} lang={option.value}>
-                              {option.label}
-                            </option>
-                          ))}
-                        </Select>
-                      </div>
-                    </Section>
                   </>
                 )}
                 {page === 'service' && (
                   <>
-                    <Section
-                      title={t('翻译方式', 'Translation method', '翻譯方式', '翻訳方法')}
-                      className="api-section"
-                    >
+                    <Section title={copy.openaiCompatible} className="api-section">
                       <fieldset disabled={Boolean(busy)}>
-                        <fieldset className="provider-options">
-                          <legend className="sr-only">{copy.translationService}</legend>
-                          {(['microsoft', 'openai'] as const).map((value) => (
-                            <label className="provider-option" key={value}>
-                              <input
-                                type="radio"
-                                name="provider"
-                                value={value}
-                                checked={settings.provider === value}
-                                onChange={() => update('provider', value)}
-                              />
-                              <span className="provider-option-title">
-                                {value === 'microsoft'
-                                  ? 'Microsoft Translate'
-                                  : copy.openaiCompatible}
-                                <Check size={16} aria-hidden />
-                              </span>
-                              <span className="provider-option-detail">
-                                {value === 'microsoft'
+                        <div className="field">
+                          <label htmlFor="base-url">
+                            Base URL{' '}
+                            <span
+                              className="field-tip"
+                              title={t(
+                                '填写包含版本路径的接口根地址，例如 https://api.openai.com/v1',
+                                'Enter the API base URL including its version path, such as https://api.openai.com/v1',
+                                '填寫包含版本路徑的 API 根位址，例如 https://api.openai.com/v1',
+                                'バージョンパスを含む API のベース URL を入力してください（例：https://api.openai.com/v1）',
+                              )}
+                            >
+                              <CircleHelp size={13} />
+                            </span>
+                          </label>
+                          <div className="input-icon">
+                            <Globe2 size={16} />
+                            <input
+                              id="base-url"
+                              ref={baseUrlRef}
+                              type="url"
+                              aria-invalid={Boolean(baseUrlError)}
+                              aria-describedby={baseUrlError ? 'base-url-error' : 'base-url-hint'}
+                              value={settings.baseUrl}
+                              onChange={(event) => update('baseUrl', event.target.value)}
+                              placeholder="https://api.openai.com/v1"
+                              spellCheck={false}
+                            />
+                          </div>
+                          {baseUrlError && (
+                            <p className="field-error" id="base-url-error" role="alert">
+                              {baseUrlError}
+                            </p>
+                          )}
+                          <p className="field-hint" id="base-url-hint">
+                            {t(
+                              '填写接口根地址，无需添加 /chat/completions',
+                              'Enter the API base URL without /chat/completions',
+                              '填寫 API 根位址，無需加上 /chat/completions',
+                              'API のベース URL を入力してください。/chat/completions は不要です',
+                            )}
+                          </p>
+                        </div>
+                        <div className="field">
+                          <label htmlFor="api-key">API Key</label>
+                          <div className="input-icon key-input">
+                            <LockKeyhole size={16} />
+                            <input
+                              id="api-key"
+                              type={showKey ? 'text' : 'password'}
+                              value={settings.apiKey}
+                              onChange={(event) => update('apiKey', event.target.value)}
+                              placeholder={t(
+                                '输入你的 API Key',
+                                'Enter your API Key',
+                                '輸入你的 API Key',
+                                'API Key を入力',
+                              )}
+                              autoComplete="off"
+                              spellCheck={false}
+                            />
+                            <button
+                              type="button"
+                              aria-label={
+                                showKey
                                   ? t(
-                                      '无需 API Key',
-                                      'No API key needed',
-                                      '無需 API Key',
-                                      'API Key 不要',
+                                      '隐藏 API Key',
+                                      'Hide API Key',
+                                      '隱藏 API Key',
+                                      'API Key を隠す',
                                     )
                                   : t(
-                                      '使用自己的兼容接口',
-                                      'Your compatible API',
-                                      '使用自己的相容 API',
-                                      '独自の互換 API を使用',
-                                    )}
+                                      '显示 API Key',
+                                      'Show API Key',
+                                      '顯示 API Key',
+                                      'API Key を表示',
+                                    )
+                              }
+                              onClick={() => setShowKey((value) => !value)}
+                            >
+                              {showKey ? <EyeOff size={16} /> : <Eye size={16} />}
+                            </button>
+                          </div>
+                        </div>
+                        <div className="field">
+                          <label htmlFor="model">
+                            Model ID{' '}
+                            <button
+                              className="text-button"
+                              onClick={() => setManualModel((value) => !value)}
+                            >
+                              {manualModel
+                                ? t('从列表选择', 'Choose from list', '從清單選擇', '一覧から選択')
+                                : t('手动填写', 'Enter manually', '手動填寫', '手動で入力')}
+                            </button>
+                          </label>
+                          <div className="model-row">
+                            {manualModel ? (
+                              <input
+                                id="model"
+                                value={settings.model}
+                                onChange={(event) => update('model', event.target.value)}
+                                placeholder={t(
+                                  '输入服务商提供的 Model ID',
+                                  'Enter the Model ID from your provider',
+                                  '輸入服務商提供的 Model ID',
+                                  'プロバイダーの Model ID を入力',
+                                )}
+                                spellCheck={false}
+                              />
+                            ) : (
+                              <Select
+                                id="model"
+                                value={settings.model}
+                                onChange={(value) => update('model', value)}
+                              >
+                                <option value="">
+                                  {t(
+                                    '选择翻译模型',
+                                    'Choose a translation model',
+                                    '選擇翻譯模型',
+                                    '翻訳モデルを選択',
+                                  )}
+                                </option>
+                                {[
+                                  ...new Set([
+                                    ...(settings.model ? [settings.model] : []),
+                                    ...models,
+                                  ]),
+                                ].map((model) => (
+                                  <option key={model} value={model}>
+                                    {model}
+                                  </option>
+                                ))}
+                              </Select>
+                            )}
+                            <button
+                              className="fetch-button"
+                              aria-label={t('获取模型', 'Fetch models', '取得模型', 'モデルを取得')}
+                              title={t('获取模型', 'Fetch models', '取得模型', 'モデルを取得')}
+                              onClick={() => void runApi('models')}
+                            >
+                              <RefreshCw
+                                size={16}
+                                className={busy === 'models' ? 'spinning' : ''}
+                              />
+                              <span>
+                                {t('获取模型', 'Fetch models', '取得模型', 'モデルを取得')}
                               </span>
-                            </label>
-                          ))}
-                        </fieldset>
-                        {settings.provider === 'openai' && (
-                          <>
-                            <div className="field">
-                              <label htmlFor="base-url">
-                                Base URL{' '}
-                                <span
-                                  className="field-tip"
-                                  title={t(
-                                    '填写包含版本路径的接口根地址，例如 https://api.openai.com/v1',
-                                    'Enter the API base URL including its version path, such as https://api.openai.com/v1',
-                                    '填寫包含版本路徑的 API 根位址，例如 https://api.openai.com/v1',
-                                    'バージョンパスを含む API のベース URL を入力してください（例：https://api.openai.com/v1）',
-                                  )}
-                                >
-                                  <CircleHelp size={13} />
-                                </span>
-                              </label>
-                              <div className="input-icon">
-                                <Globe2 size={16} />
-                                <input
-                                  id="base-url"
-                                  ref={baseUrlRef}
-                                  type="url"
-                                  aria-invalid={Boolean(baseUrlError)}
-                                  aria-describedby={
-                                    baseUrlError ? 'base-url-error' : 'base-url-hint'
-                                  }
-                                  value={settings.baseUrl}
-                                  onChange={(event) => update('baseUrl', event.target.value)}
-                                  placeholder="https://api.openai.com/v1"
-                                  spellCheck={false}
-                                />
-                              </div>
-                              {baseUrlError && (
-                                <p className="field-error" id="base-url-error" role="alert">
-                                  {baseUrlError}
-                                </p>
-                              )}
-                              <p className="field-hint" id="base-url-hint">
-                                {t(
-                                  '填写接口根地址，无需添加 /chat/completions',
-                                  'Enter the API base URL without /chat/completions',
-                                  '填寫 API 根位址，無需加上 /chat/completions',
-                                  'API のベース URL を入力してください。/chat/completions は不要です',
-                                )}
-                              </p>
-                            </div>
-                            <div className="field">
-                              <label htmlFor="api-key">API Key</label>
-                              <div className="input-icon key-input">
-                                <LockKeyhole size={16} />
-                                <input
-                                  id="api-key"
-                                  type={showKey ? 'text' : 'password'}
-                                  value={settings.apiKey}
-                                  onChange={(event) => update('apiKey', event.target.value)}
-                                  placeholder={t(
-                                    '输入你的 API Key',
-                                    'Enter your API Key',
-                                    '輸入你的 API Key',
-                                    'API Key を入力',
-                                  )}
-                                  autoComplete="off"
-                                  spellCheck={false}
-                                />
-                                <button
-                                  type="button"
-                                  aria-label={
-                                    showKey
-                                      ? t(
-                                          '隐藏 API Key',
-                                          'Hide API Key',
-                                          '隱藏 API Key',
-                                          'API Key を隠す',
-                                        )
-                                      : t(
-                                          '显示 API Key',
-                                          'Show API Key',
-                                          '顯示 API Key',
-                                          'API Key を表示',
-                                        )
-                                  }
-                                  onClick={() => setShowKey((value) => !value)}
-                                >
-                                  {showKey ? <EyeOff size={16} /> : <Eye size={16} />}
-                                </button>
-                              </div>
-                            </div>
-                            <div className="field">
-                              <label htmlFor="model">
-                                Model ID{' '}
-                                <button
-                                  className="text-button"
-                                  onClick={() => setManualModel((value) => !value)}
-                                >
-                                  {manualModel
-                                    ? t(
-                                        '从列表选择',
-                                        'Choose from list',
-                                        '從清單選擇',
-                                        '一覧から選択',
-                                      )
-                                    : t('手动填写', 'Enter manually', '手動填寫', '手動で入力')}
-                                </button>
-                              </label>
-                              <div className="model-row">
-                                {manualModel ? (
-                                  <input
-                                    id="model"
-                                    value={settings.model}
-                                    onChange={(event) => update('model', event.target.value)}
-                                    placeholder={t(
-                                      '输入服务商提供的 Model ID',
-                                      'Enter the Model ID from your provider',
-                                      '輸入服務商提供的 Model ID',
-                                      'プロバイダーの Model ID を入力',
-                                    )}
-                                    spellCheck={false}
-                                  />
-                                ) : (
-                                  <Select
-                                    id="model"
-                                    value={settings.model}
-                                    onChange={(value) => update('model', value)}
-                                  >
-                                    <option value="">
-                                      {t(
-                                        '选择翻译模型',
-                                        'Choose a translation model',
-                                        '選擇翻譯模型',
-                                        '翻訳モデルを選択',
-                                      )}
-                                    </option>
-                                    {[
-                                      ...new Set([
-                                        ...(settings.model ? [settings.model] : []),
-                                        ...models,
-                                      ]),
-                                    ].map((model) => (
-                                      <option key={model} value={model}>
-                                        {model}
-                                      </option>
-                                    ))}
-                                  </Select>
-                                )}
-                                <button
-                                  className="fetch-button"
-                                  aria-label={t(
-                                    '获取模型',
-                                    'Fetch models',
-                                    '取得模型',
-                                    'モデルを取得',
-                                  )}
-                                  title={t('获取模型', 'Fetch models', '取得模型', 'モデルを取得')}
-                                  onClick={() => void runApi('models')}
-                                >
-                                  <RefreshCw
-                                    size={16}
-                                    className={busy === 'models' ? 'spinning' : ''}
-                                  />
-                                  <span>
-                                    {t('获取模型', 'Fetch models', '取得模型', 'モデルを取得')}
-                                  </span>
-                                </button>
-                              </div>
-                            </div>
-                          </>
-                        )}
+                            </button>
+                          </div>
+                        </div>
                       </fieldset>
                       <div className="data-notice">
                         <h3>
@@ -875,19 +812,12 @@ export function App() {
                           {t('数据使用说明', 'Data use', '資料使用說明', 'データの利用')}
                         </h3>
                         <p className="data-summary">
-                          {settings.provider === 'openai'
-                            ? t(
-                                `字幕原文与视频标题将发送到 ${provider}，按服务商的隐私政策处理，可能产生费用。`,
-                                `Subtitle text and the video title are sent to ${provider} under its privacy policy. Charges may apply.`,
-                                `字幕原文與影片標題將傳送到 ${provider}，依服務商的隱私權政策處理，可能產生費用。`,
-                                `字幕の原文と動画タイトルは ${provider} に送信され、同社のプライバシーポリシーに従って処理されます。料金が発生する場合があります。`,
-                              )
-                            : t(
-                                `字幕原文将发送到 ${provider}，按 Microsoft 的隐私政策处理。`,
-                                `Subtitle text is sent to ${provider} under Microsoft's privacy policy.`,
-                                `字幕原文將傳送到 ${provider}，依 Microsoft 的隱私權政策處理。`,
-                                `字幕の原文は ${provider} に送信され、Microsoft のプライバシーポリシーに従って処理されます。`,
-                              )}
+                          {t(
+                            `字幕原文与视频标题将发送到 ${provider}，按服务商的隐私政策处理，可能产生费用。`,
+                            `Subtitle text and the video title are sent to ${provider} under its privacy policy. Charges may apply.`,
+                            `字幕原文與影片標題將傳送到 ${provider}，依服務商的隱私權政策處理，可能產生費用。`,
+                            `字幕の原文と動画タイトルは ${provider} に送信され、同社のプライバシーポリシーに従って処理されます。料金が発生する場合があります。`,
+                          )}
                         </p>
                         <label className="consent-check">
                           <input
@@ -903,42 +833,33 @@ export function App() {
                               update('providerConsent', [...origins].join(','));
                             }}
                           />
-                          {settings.provider === 'openai'
-                            ? t(
-                                `我同意将字幕原文与视频标题发送到 ${provider} 翻译`,
-                                `I agree to send subtitle text and the video title to ${provider} for translation`,
-                                `我同意將字幕原文與影片標題傳送到 ${provider} 翻譯`,
-                                `字幕の原文と動画タイトルを翻訳のため ${provider} に送信することに同意します`,
-                              )
-                            : t(
-                                `我同意将字幕原文发送到 ${provider} 翻译`,
-                                `I agree to send subtitle text to ${provider} for translation`,
-                                `我同意將字幕原文傳送到 ${provider} 翻譯`,
-                                `字幕の原文を翻訳のため ${provider} に送信することに同意します`,
-                              )}
+                          {t(
+                            `我同意将字幕原文与视频标题发送到 ${provider} 翻译`,
+                            `I agree to send subtitle text and the video title to ${provider} for translation`,
+                            `我同意將字幕原文與影片標題傳送到 ${provider} 翻譯`,
+                            `字幕の原文と動画タイトルを翻訳のため ${provider} に送信することに同意します`,
+                          )}
                         </label>
-                        {settings.provider === 'openai' && (
-                          <label className="consent-check">
-                            <input
-                              type="checkbox"
-                              checked={microsoftConsented}
-                              onChange={(event) => {
-                                const origins = new Set(
-                                  settings.providerConsent.split(',').filter(Boolean),
-                                );
-                                if (event.target.checked) origins.add(MICROSOFT_ORIGIN);
-                                else origins.delete(MICROSOFT_ORIGIN);
-                                update('providerConsent', [...origins].join(','));
-                              }}
-                            />
-                            {t(
-                              '我同意将字幕原文发送到 Microsoft 作为临时翻译',
-                              'I agree to send subtitle text to Microsoft for temporary translations',
-                              '我同意將字幕原文傳送到 Microsoft 作為臨時翻譯',
-                              '一時的な翻訳のため、字幕の原文を Microsoft に送信することに同意します',
-                            )}
-                          </label>
-                        )}
+                        <label className="consent-check">
+                          <input
+                            type="checkbox"
+                            checked={microsoftConsented}
+                            onChange={(event) => {
+                              const origins = new Set(
+                                settings.providerConsent.split(',').filter(Boolean),
+                              );
+                              if (event.target.checked) origins.add(MICROSOFT_ORIGIN);
+                              else origins.delete(MICROSOFT_ORIGIN);
+                              update('providerConsent', [...origins].join(','));
+                            }}
+                          />
+                          {t(
+                            '我同意将字幕原文发送到 Microsoft 作为临时翻译',
+                            'I agree to send subtitle text to Microsoft for temporary translations',
+                            '我同意將字幕原文傳送到 Microsoft 作為臨時翻譯',
+                            '一時的な翻訳のため、字幕の原文を Microsoft に送信することに同意します',
+                          )}
+                        </label>
                       </div>
                       <div className="api-footer">
                         <div
@@ -1156,10 +1077,10 @@ export function App() {
                       description={
                         isExtension
                           ? t(
-                              `版本 ${chrome.runtime.getManifest().version}`,
-                              `Version ${chrome.runtime.getManifest().version}`,
-                              `版本 ${chrome.runtime.getManifest().version}`,
-                              `バージョン ${chrome.runtime.getManifest().version}`,
+                              `版本 ${extensionVersion()}`,
+                              `Version ${extensionVersion()}`,
+                              `版本 ${extensionVersion()}`,
+                              `バージョン ${extensionVersion()}`,
                             )
                           : undefined
                       }
@@ -1201,10 +1122,10 @@ export function App() {
                     >
                       <p className="about-intro">
                         {t(
-                          '在 YouTube 和 X 上看视频时，Subline 读取视频的原文字幕，通过 Microsoft Translate 或你自己的 OpenAI 兼容接口翻译，再把原文和译文一起显示在播放器里。',
-                          'Subline reads subtitles on YouTube and X, translates them through Microsoft Translate or your OpenAI-compatible API, and displays the source and translation in the player.',
-                          '在 YouTube 和 X 上看影片時，Subline 會讀取影片的原文字幕，透過 Microsoft Translate 或你自己的 OpenAI 相容 API 翻譯，再把原文和譯文一起顯示在播放器中。',
-                          'YouTube や X で動画を見るとき、Subline は動画の原文字幕を読み取り、Microsoft Translate または独自の OpenAI 互換 API で翻訳して、原文と翻訳をプレーヤーに並べて表示します。',
+                          '在 YouTube 和 X 上看视频时，Subline 读取视频的原文字幕，通过你自己的 OpenAI 兼容接口翻译，再把原文和译文一起显示在播放器里。',
+                          'Subline reads subtitles on YouTube and X, translates them through your OpenAI-compatible API, and displays the source and translation in the player.',
+                          '在 YouTube 和 X 上看影片時，Subline 會讀取影片的原文字幕，透過你自己的 OpenAI 相容 API 翻譯，再把原文和譯文一起顯示在播放器中。',
+                          'YouTube や X で動画を見るとき、Subline は動画の原文字幕を読み取り、独自の OpenAI 互換 API で翻訳して、原文と翻訳をプレーヤーに並べて表示します。',
                         )}
                       </p>
                       <ul className="about-features">

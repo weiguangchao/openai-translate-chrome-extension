@@ -87,8 +87,10 @@ test('settings: connection results describe real tests independently of saving',
     await expect(status).toHaveText('Testing…');
     finish();
     await expect(status).toHaveText('Test passed');
-    await p.settingsPage.getByRole('radio', { name: 'Microsoft Translate' }).check();
-    await p.settingsPage.getByRole('radio', { name: 'OpenAI' }).check();
+    const url = p.settingsPage.locator('#base-url');
+    const originalUrl = await url.inputValue();
+    await url.fill('https://www.youtube.com/changed/v1');
+    await url.fill(originalUrl);
     await expect(status).toHaveText('Not tested this session');
     failed = true;
     await p.settingsPage.getByRole('button', { name: 'Test connection', exact: true }).click();
@@ -100,7 +102,7 @@ test('settings: connection results describe real tests independently of saving',
       path: '.artifacts/product-feedback/settings-after.png',
       fullPage: true,
     });
-    await p.settingsPage.locator('#base-url').fill('https://www.youtube.com/other/v1');
+    await url.fill('https://www.youtube.com/other/v1');
     await expect(status).toHaveText('Not tested this session');
     await expect(p.settingsPage.getByRole('button', { name: 'Save changes' })).toBeEnabled();
     p.settingsPage.once('dialog', (dialog) => dialog.accept());
@@ -264,14 +266,15 @@ test('settings: linked sections and browser history preserve a draft across all 
     await expect(p.settingsPage.getByRole('heading', { level: 1 })).toHaveText(
       'Translation service',
     );
-    await p.settingsPage.getByRole('radio', { name: 'Microsoft Translate' }).check();
+    const temporary = p.settingsPage.getByRole('checkbox', { name: /temporary translations/ });
+    await temporary.check();
     await p.settingsPage.getByRole('button', { name: 'General', exact: true }).click();
     await p.settingsPage.getByRole('switch', { name: 'Enable subtitles' }).click();
     await p.settingsPage.goBack();
     await expect(p.settingsPage.getByRole('heading', { level: 1 })).toHaveText(
       'Translation service',
     );
-    await expect(p.settingsPage.getByRole('radio', { name: 'Microsoft Translate' })).toBeChecked();
+    await expect(temporary).toBeChecked();
     await p.settingsPage.goForward();
     await expect(p.settingsPage.getByRole('switch', { name: 'Enable subtitles' })).toHaveAttribute(
       'aria-checked',
@@ -377,9 +380,6 @@ for (const viewport of [
       });
       expect(staysVisible).toBe(true);
       await expect(p.settingsPage.locator('.alert-layer')).toHaveCount(0);
-      if (viewport.width <= 520) {
-        await expect(p.settingsPage.locator('.brand')).not.toBeInViewport();
-      }
       await expect(p.settingsPage.getByRole('button', { name: 'Save changes' })).toBeInViewport({
         ratio: 1,
       });
@@ -561,18 +561,13 @@ test('settings: wordmark stays on one line in split windows and draft announceme
 test('settings: selected cards keep their accent border while hovered', async ({}, info) => {
   await withPlayer('x', info, async (p) => {
     await p.settingsPage.emulateMedia({ reducedMotion: 'reduce' });
-    for (const [hash, selector] of [
-      ['general', '.caption-mode-option:has(input:checked)'],
-      ['service', '.provider-option:has(input:checked)'],
-    ]) {
-      await p.settingsPage.goto(`chrome-extension://${p.extensionId}/index.html#${hash}`);
-      const card = p.settingsPage.locator(selector);
-      await p.settingsPage.mouse.move(0, 0);
-      const border = () => card.evaluate((element) => getComputedStyle(element).borderColor);
-      const resting = await border();
-      await card.hover();
-      expect(await border(), `${hash} selected card on hover`).toBe(resting);
-    }
+    await p.settingsPage.goto(`chrome-extension://${p.extensionId}/index.html#general`);
+    const card = p.settingsPage.locator('.caption-mode-option:has(input:checked)');
+    await p.settingsPage.mouse.move(0, 0);
+    const border = () => card.evaluate((element) => getComputedStyle(element).borderColor);
+    const resting = await border();
+    await card.hover();
+    expect(await border()).toBe(resting);
   });
 });
 

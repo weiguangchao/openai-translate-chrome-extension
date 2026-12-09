@@ -29,9 +29,7 @@ const translations = new TranslationStore();
 const queue = new HybridTranslationQueue(
   translations,
   printTrace,
-  () =>
-    settings.provider === 'microsoft' ||
-    (access.allowed && settings.providerConsent.split(',').includes(MICROSOFT_ORIGIN)),
+  () => access.allowed && settings.providerConsent.split(',').includes(MICROSOFT_ORIGIN),
 );
 const access = new MicrosoftAccess(() => {
   queue.cancelFallback();
@@ -192,9 +190,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
     const next = await loadSettings();
     if (sequence !== updateSequence) return;
     const change = classifySettingsChange(settings, next);
-    const microsoftWasAllowed =
-      settings.provider === 'microsoft' ||
-      settings.providerConsent.split(',').includes(MICROSOFT_ORIGIN);
+    const microsoftWasAllowed = settings.providerConsent.split(',').includes(MICROSOFT_ORIGIN);
     settings = next;
     setUiLanguage(settings.uiLanguage);
     if (change.translation) translationRevision = crypto.randomUUID();
@@ -203,9 +199,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
       recovery.closeAll();
       consumers.clear();
     } else if (change.availability) {
-      const microsoftAllowed =
-        settings.provider === 'microsoft' ||
-        settings.providerConsent.split(',').includes(MICROSOFT_ORIGIN);
+      const microsoftAllowed = settings.providerConsent.split(',').includes(MICROSOFT_ORIGIN);
       if (microsoftWasAllowed && !microsoftAllowed) {
         queue.disableMicrosoft();
         recovery.closeAll();

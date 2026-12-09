@@ -18,11 +18,11 @@ Source references: [extension manifest](../../public/manifest.json), [YouTube ca
 
 ## First use and defaults
 
-Open settings from the extension popup, choose a translation service and target language, accept the service's data-use consent, and save. Grant access when Chrome requests permission to connect to the translation service.
+Open settings from the extension popup, configure an OpenAI-compatible API, choose a target language, accept the service's data-use consent, and save. Grant access when Chrome requests permission to connect to the translation service.
 
-Microsoft Translate is selected by default, with Simplified Chinese as the target language. The global caption switch and the YouTube and X switches start enabled. Bilingual display is the default. Video captions are not sent until the user gives consent, even when these switches are on.
+Translation uses an OpenAI-compatible API, with Simplified Chinese as the default target language. Captions are not translated until the API is configured. The global caption switch and the YouTube and X switches start enabled. Bilingual display is the default. Video captions are not sent until the user gives consent, even when these switches are on.
 
-Existing OpenAI endpoint, API key, and model settings from earlier versions are preserved and continue to be recognized as an OpenAI configuration.
+Existing OpenAI endpoint, API key, and model settings from earlier versions are preserved. Settings saved with Microsoft Translate selected switch to the OpenAI-compatible API and need its setup before captions are translated; their Microsoft consent does not carry over to temporary Microsoft translations.
 
 Source references: [defaults and legacy settings](../../src/shared/settings.ts), [settings and consent controls](../../src/ui/App.tsx), and [caption request requirements](../../src/extension/background.ts).
 
@@ -78,17 +78,9 @@ Source references: [playback events](../../src/core/controller.ts), [prefetch pl
 
 ## Translation services
 
-### Microsoft Translate
-
-Microsoft Translate requires no API key or model. The user must still agree to send captions to Microsoft and grant the required site access.
-
-Requests send source captions, the source language, and the target language to `edge.microsoft.com`. Results in a batch correspond to captions in input order.
-
-Source references: [Microsoft translation requests](../../src/shared/provider/microsoft.ts) and [permission requests](../../src/shared/storage.ts).
-
 ### OpenAI-compatible services
 
-Selecting OpenAI Chat Completions requires a Base URL, API Key, and Model ID. The service must support Chat Completions requests for text translation.
+Translation service shows only the OpenAI-compatible API; Microsoft Translate is not offered as a translation method. OpenAI Chat Completions requires a Base URL, API Key, and Model ID. The service must support Chat Completions requests for text translation.
 
 The Base URL includes any version path required by the service, such as `https://api.openai.com/v1`, without `/chat/completions` or `/models`. HTTPS is required except for HTTP services on `localhost` or `127.0.0.1`.
 
@@ -98,7 +90,7 @@ Source references: [endpoint and settings validation](../../src/shared/settings.
 
 ### Temporary Microsoft translations
 
-When OpenAI is selected, the user can also enable "I agree to send subtitle text to Microsoft for temporary translations". Saving this setting requests site access for Microsoft as well.
+The user can also enable "I agree to send subtitle text to Microsoft for temporary translations". Saving this setting requests site access for Microsoft as well. Microsoft requests send source captions, the source language, and the target language to `edge.microsoft.com`; results in a batch correspond to captions in input order.
 
 Subline can then request translations from OpenAI and Microsoft at the same time. The first valid result can supply the current caption. OpenAI continues its work. Once OpenAI has translated every caption in the current prefetch window, further Microsoft prefetch requests stop until seeking allows them again for the new position.
 
@@ -108,7 +100,7 @@ Temporary Microsoft requests require the additional consent and current host acc
 
 Temporary Microsoft translations are reused only within the current prefetch window and are removed when that window leaves. OpenAI results enter its session cache. Without the additional Microsoft consent, only the selected OpenAI service is used.
 
-Source references: [temporary translation consent](../../src/ui/App.tsx), [consent checks](../../src/extension/background.ts), [recovery subscriptions](../../src/extension/recovery.ts), [Microsoft host access](../../src/extension/microsoft-access.ts), [parallel requests and stop conditions](../../src/extension/queue.ts), and [temporary storage](../../src/extension/translation-store.ts).
+Source references: [temporary translation consent](../../src/ui/App.tsx), [consent checks](../../src/extension/background.ts), [recovery subscriptions](../../src/extension/recovery.ts), [Microsoft translation requests](../../src/shared/provider/microsoft.ts), [Microsoft host access](../../src/extension/microsoft-access.ts), [parallel requests and stop conditions](../../src/extension/queue.ts), and [temporary storage](../../src/extension/translation-store.ts).
 
 ## Model lists and connection tests
 
@@ -128,7 +120,7 @@ Translations that arrive together share a storage write and index update. Each r
 
 Cache entries distinguish the translation service, endpoint, model, source language, target language, page title, and caption text. Identical captions on differently titled pages are translated separately. Changing colors, font sizes, spacing, or display mode does not change a translation's cache identity.
 
-Translations made while Microsoft is selected enter the Microsoft session cache. With OpenAI selected, temporary Microsoft results follow the window rules above, while OpenAI results enter the OpenAI session cache.
+Temporary Microsoft results follow the window rules above, while OpenAI results enter the OpenAI session cache.
 
 Source references: [cache identity](../../src/shared/settings.ts), [translation storage](../../src/extension/translation-store.ts), and [cache lookup and window cleanup](../../src/extension/queue.ts).
 
@@ -162,7 +154,7 @@ Source references: [style controls](../../src/ui/App.tsx), [style defaults](../.
 
 ## Saving settings
 
-Settings use a sidebar with General, Translation service, Subtitle style, and About; navigation moves above the content in smaller windows and scrolls away at phone widths while the heading and save actions stay visible. General groups caption controls, display mode, per-site switches, and the interface language, with a shortcut showing the selected translation service and whether setup is needed. Incomplete setup appears first with a highlighted action. Translation service has direct choices for Microsoft Translate and an OpenAI-compatible API, alongside configuration, data consent, and connection testing. Navigation supports URL fragments and browser Back and Forward without discarding edits. The popup setup action opens Translation service directly. On the settings page, display-mode choices include a visual example of the source and translation lines; the popup shows them as a compact two-option switch. The save button and draft actions stay visible while scrolling, including on About when there are unsaved edits. Discard changes restores the last saved settings across all sections. The subtitle preview precedes the style controls in keyboard navigation and appears above them on narrow windows.
+Settings use a sidebar with General, Translation service, Subtitle style, and About; navigation moves above the content in smaller windows and scrolls away at phone widths while the heading and save actions stay visible. General groups the interface language, caption controls, display mode, and per-site switches, with a shortcut showing the selected translation service and whether setup is needed. Incomplete setup appears first with a highlighted action; the interface language comes next, ahead of the caption controls. Translation service holds the OpenAI-compatible API configuration, data consent, and connection testing. Navigation supports URL fragments and browser Back and Forward without discarding edits. The popup setup action opens Translation service directly. On the settings page, display-mode choices include a visual example of the source and translation lines; the popup shows them as a compact two-option switch. The save button and draft actions stay visible while scrolling, including on About when there are unsaved edits. Discard changes restores the last saved settings across all sections. The subtitle preview precedes the style controls in keyboard navigation and appears above them on narrow windows.
 
 While settings load, the page shows a loading indicator. If loading fails, it keeps an error message and a Retry button visible. Controls appear after settings are successfully read, so failed reads do not present default values as saved settings.
 
@@ -178,7 +170,7 @@ The popup's "Model and usage" section shows cumulative input, output, and cache 
 
 Statistics come from usage fields in OpenAI-compatible responses, including translation and connection test requests that return usage. The cache count adds the cache read and cache write tokens the provider reports. Unrecognized or absent usage fields do not increase the corresponding counts.
 
-Counts are stored locally and retained across model or service changes. Selecting Microsoft still shows previously accumulated usage. Microsoft translation requests do not add to these OpenAI usage counts.
+Counts are stored locally and retained across model or service changes. Microsoft translation requests do not add to these OpenAI usage counts.
 
 Source references: [usage parsing, accumulation, and storage](../../src/shared/token-usage.ts), [OpenAI response usage](../../src/shared/provider/openai.ts), and [popup display](../../src/ui/Popup.tsx).
 
@@ -204,7 +196,7 @@ Source references: [service consent](../../src/shared/settings.ts), [caption req
 
 ## Interface language, About, and browser preview
 
-The interface language is Simplified Chinese, Traditional Chinese, English, or Japanese, chosen under General. When no interface language has been saved, it follows the browser: Traditional Chinese for Chinese locales written in Traditional script, such as `zh-TW` and `zh-HK`, Simplified Chinese for other Chinese locales, Japanese for `ja`, and English otherwise. The saved language applies after saving to the settings page, the popup, and the status and error text on video pages. The extension name and toolbar title come from Chrome's own language, not this setting. The About page describes the extension and links to its GitHub repository and the author's X profile. The installed extension also shows its version.
+The interface language is Simplified Chinese, Traditional Chinese, English, or Japanese, chosen under General. When no interface language has been saved, it follows the browser: Traditional Chinese for Chinese locales written in Traditional script, such as `zh-TW` and `zh-HK`, Simplified Chinese for other Chinese locales, Japanese for `ja`, and English otherwise. The saved language applies after saving to the settings page, the popup, and the status and error text on video pages. The extension name and toolbar title come from Chrome's own language, not this setting. The About page describes the extension and links to its GitHub repository and the author's X profile. The installed extension also shows its version; a development build shows its build date instead, such as `20260505`.
 
 The browser preview supports editing settings and testing services. An inline notice on Translation service explains API-key handling. Its API key stays only on the current page and must be entered again after a refresh. The style preview uses built-in sample captions. Captions on video pages run through the installed extension.
 

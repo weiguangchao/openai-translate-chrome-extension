@@ -5,6 +5,7 @@ import { domTestProjects, testInclude } from './scripts/test-projects';
 export default defineConfig({
   plugins: [react()],
   base: './',
+  define: { __SUBLINE_BUILD_DATE__: 'undefined' },
   build: { rollupOptions: { input: { options: 'index.html', popup: 'popup.html' } } },
   test: {
     maxWorkers: process.env.CI ? 4 : 1,

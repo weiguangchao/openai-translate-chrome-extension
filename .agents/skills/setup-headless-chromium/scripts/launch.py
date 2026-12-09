@@ -58,8 +58,6 @@ def read_env(path):
 def provider_setup(args, parser):
     if args.provider != "openai" and (args.provider_env or args.microsoft_fallback):
         parser.error("--provider-env and --microsoft-fallback need --provider openai")
-    if args.provider == "microsoft":
-        return {"kind": "microsoft", "origins": [host_permission(MICROSOFT_ORIGIN)], "fields": {}}
     if args.provider != "openai":
         return None
     if not args.provider_env:
@@ -136,18 +134,15 @@ CONNECTED = (f"(() => {{ const error = {ALERT}; if (error) return {{error}}; "
 
 
 def configure_provider(page, setup):
-    page.until("Boolean(document.querySelector('input[name=provider]'))", 15, "Settings page did not load")
-    page.evaluate(f"document.querySelector('input[name=provider][value={setup['kind']}]').click()")
+    page.until("Boolean(document.getElementById('base-url'))", 15, "Settings page did not load")
     fields = setup["fields"]
-    if fields:
-        page.until("Boolean(document.getElementById('base-url'))", 5, "OpenAI fields did not appear")
-        page.evaluate(f"{SET_FIELD}('base-url', {json.dumps(fields['OPENAI_BASE_URL'])})")
-        page.evaluate(f"{SET_FIELD}('api-key', {json.dumps(fields['OPENAI_API_KEY'])})")
-        page.evaluate("document.getElementById('model') instanceof HTMLSelectElement && "
-                      "document.querySelector('label[for=model] .text-button').click()")
-        page.until("document.getElementById('model') instanceof HTMLInputElement", 5,
-                   "Model ID did not switch to manual entry")
-        page.evaluate(f"{SET_FIELD}('model', {json.dumps(fields['OPENAI_MODEL'])})")
+    page.evaluate(f"{SET_FIELD}('base-url', {json.dumps(fields['OPENAI_BASE_URL'])})")
+    page.evaluate(f"{SET_FIELD}('api-key', {json.dumps(fields['OPENAI_API_KEY'])})")
+    page.evaluate("document.getElementById('model') instanceof HTMLSelectElement && "
+                  "document.querySelector('label[for=model] .text-button').click()")
+    page.until("document.getElementById('model') instanceof HTMLInputElement", 5,
+               "Model ID did not switch to manual entry")
+    page.evaluate(f"{SET_FIELD}('model', {json.dumps(fields['OPENAI_MODEL'])})")
     for index in range(len(setup["origins"])):
         if page.evaluate(f"{CONSENT}({index})") is not True:
             raise RuntimeError("Could not accept the data use notice")
@@ -217,7 +212,7 @@ def main():
     parser.add_argument("--output", type=Path, required=True,
                         help="Task-owned directory without an earlier session.json")
     parser.add_argument("--window-size", default="1280,900")
-    parser.add_argument("--provider", choices=("microsoft", "openai"),
+    parser.add_argument("--provider", choices=("openai",),
                         help="Save this Provider in the settings page and pass its connection test")
     parser.add_argument("--provider-env", type=Path,
                         help="Private file with OPENAI_BASE_URL, OPENAI_MODEL and OPENAI_API_KEY")

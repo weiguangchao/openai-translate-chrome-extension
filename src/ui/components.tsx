@@ -6,6 +6,10 @@ import { type Settings } from '../shared/settings';
 import { isExtension } from '../shared/storage';
 import { copy } from './copy';
 
+export function extensionVersion() {
+  return __SUBLINE_BUILD_DATE__ ?? chrome.runtime.getManifest().version;
+}
+
 export function Logo({ small = false }: { small?: boolean }) {
   return (
     <div className={`brand ${small ? 'brand-small' : ''}`}>
@@ -16,7 +20,9 @@ export function Logo({ small = false }: { small?: boolean }) {
             Subline<span className="brand-period">.</span>
           </span>
           {isExtension && (
-            <span className="brand-version">v{chrome.runtime.getManifest().version}</span>
+            <span className="brand-version">
+              {__SUBLINE_BUILD_DATE__ ?? `v${chrome.runtime.getManifest().version}`}
+            </span>
           )}
         </strong>
       </div>

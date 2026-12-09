@@ -17,6 +17,7 @@ beforeEach(async () => {
 
 const settings: CaptionTranslationSettings = {
   ...DEFAULT_SETTINGS,
+  provider: 'microsoft',
   captionLanguage: 'en',
   pageTitle: '',
 };
@@ -135,9 +136,11 @@ it('keeps the deadline while reading the body', async () => {
   await result;
 });
 
-it('uses the same provider for a connection test without requiring OpenAI settings', async () => {
+it('translates a single text without requiring OpenAI settings', async () => {
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue(reply(['你好。'])));
-  await expect(translate(DEFAULT_SETTINGS, 'Hello.')).resolves.toBe('你好。');
+  await expect(translate({ ...DEFAULT_SETTINGS, provider: 'microsoft' }, 'Hello.')).resolves.toBe(
+    '你好。',
+  );
 });
 
 it('isolates cached translations by provider and reuses each one when switching back', async () => {

@@ -205,24 +205,17 @@ it('keeps credentials in the background and rejects content-script requests to u
   expect(fetch.mock.calls[0][1].headers.Authorization).toBe('Bearer trusted-secret');
 });
 
-it.each([
-  { provider: 'openai', consent: '', allowed: false },
-  { provider: 'openai', consent: 'https://other.example', allowed: false },
-  { provider: 'microsoft', consent: '', allowed: false },
-  { provider: 'microsoft', consent: 'https://api.openai.com', allowed: false },
-  { provider: 'microsoft', consent: MICROSOFT_ORIGIN, allowed: true },
-] as const)(
-  'sends $provider captions only with consent to its origin: $consent',
-  async ({ provider, consent, allowed }) => {
-    const fetch = vi
-      .fn()
-      .mockResolvedValue(Response.json([{ translations: [{ text: '你好', to: 'zh-Hans' }] }]));
+it.each(['', 'https://other.example', MICROSOFT_ORIGIN])(
+  'sends no captions without consent to the OpenAI origin: %s',
+  async (consent) => {
+    const fetch = vi.fn();
     vi.stubGlobal('fetch', fetch);
-    const send = await loadBackground(
-      provider === 'openai'
-        ? { ...consentedSettings, apiKey: 'key', model: 'model', providerConsent: consent }
-        : { ...DEFAULT_SETTINGS, providerConsent: consent },
-    );
+    const send = await loadBackground({
+      ...consentedSettings,
+      apiKey: 'key',
+      model: 'model',
+      providerConsent: consent,
+    });
     const refused = {
       ok: false,
       failure: {
@@ -231,11 +224,11 @@ it.each([
       },
     };
     await expect(send({ type: 'settings' })).resolves.toMatchObject({
-      data: { configured: allowed },
+      data: { configured: false },
     });
     await expect(
       send({ type: 'translate', captionLanguage: 'en', pageTitle: 'Video title', text: 'Hello' }),
-    ).resolves.toEqual(allowed ? { ok: true, data: '你好' } : refused);
+    ).resolves.toEqual(refused);
     await expect(
       send({
         type: 'prefetch',
@@ -245,8 +238,8 @@ it.each([
         rate: 1,
         cues: packedCues(['Hello']),
       }),
-    ).resolves.toEqual(allowed ? { ok: true, data: ['你好'] } : refused);
-    expect(fetch).toHaveBeenCalledTimes(allowed ? 1 : 0);
+    ).resolves.toEqual(refused);
+    expect(fetch).not.toHaveBeenCalled();
   },
 );
 
@@ -877,33 +870,6 @@ it('reuses a Microsoft fallback from session storage only within the current win
   expect([...session.values()]).toContain('OpenAI A0');
   expect([...session.values()]).not.toContain('微软 A0');
   expect([...session.values()]).not.toContain('会话中的临时译文');
-});
-
-it('caches a translation made while Microsoft is the selected provider', async () => {
-  const session = new Map<string, unknown>();
-  const fetch = vi
-    .fn()
-    .mockResolvedValue(Response.json([{ translations: [{ text: '你好', to: 'zh-Hans' }] }]));
-  vi.stubGlobal('fetch', fetch);
-  const send = await loadBackground(
-    { ...DEFAULT_SETTINGS, providerConsent: MICROSOFT_ORIGIN },
-    session,
-  );
-  await expect(
-    send({ type: 'translate', captionLanguage: 'en', pageTitle: 'Video title', text: 'Hello' }),
-  ).resolves.toEqual({ ok: true, data: '你好' });
-  await vi.advanceTimersByTimeAsync(0);
-  expect([...session.values()]).toContain('你好');
-  await expect(
-    send({
-      type: 'translate',
-      captionLanguage: 'en',
-      pageTitle: 'Video title',
-      text: 'Hello',
-      cacheOnly: true,
-    }),
-  ).resolves.toEqual({ ok: true, data: '你好' });
-  expect(fetch).toHaveBeenCalledTimes(1);
 });
 
 it('shows the Microsoft translation while the OpenAI send window is full', async () => {

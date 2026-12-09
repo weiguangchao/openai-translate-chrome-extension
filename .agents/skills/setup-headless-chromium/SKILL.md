@@ -8,12 +8,12 @@ description: Launch isolated headless Chromium with Subline for browser checks. 
 ```bash
 npm run build
 node --input-type=module -e 'import { chromium } from "playwright"; console.log(chromium.executablePath())'
-python3 .agents/skills/setup-headless-chromium/scripts/launch.py --browser "/path/to/Chromium" --extension "$PWD/dist" --output "$PWD/.artifacts/headless-check" --provider microsoft --background
+python3 .agents/skills/setup-headless-chromium/scripts/launch.py --browser "/path/to/Chromium" --extension "$PWD/dist" --output "$PWD/.artifacts/headless-check" --provider openai --provider-env FILE --background
 ```
 
 `launch.py --help` explains the options. Pass the printed `session.json` to every `live.py` command ([debug](../debug-chromium/SKILL.md)). On failure read `chromium.log` and `session.json` before changing anything.
 
-- Use only Providers the developer authorized. For OpenAI pass `--provider openai --provider-env FILE`, where FILE is the main checkout's private `.env` (`OPENAI_BASE_URL`, `OPENAI_MODEL`, `OPENAI_API_KEY`). Find it with the command below; use it in place, never copy, print or change it, and keep keys out of arguments, builds and evidence.
+- Use only Providers the developer authorized. FILE is the main checkout's private `.env` (`OPENAI_BASE_URL`, `OPENAI_MODEL`, `OPENAI_API_KEY`). Find it with the command below; use it in place, never copy, print or change it, and keep keys out of arguments, builds and evidence.
 - Never grant extra origins, write extension storage or change the production manifest to get past a failed setup.
 - On Linux `No usable sandbox!`, apply the executable-specific AppArmor `userns` rule from `.github/workflows/verify.yml`; never use `--no-sandbox`, disable restrictions globally or overwrite existing rules. Remove rules you created after shutdown.
 

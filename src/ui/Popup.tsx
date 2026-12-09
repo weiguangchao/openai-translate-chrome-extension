@@ -472,14 +472,8 @@ export function Popup() {
         </summary>
         <section className="popup-model" aria-labelledby="popup-model-label">
           <div className="popup-model-row">
-            <h2 id="popup-model-label">
-              {settings.provider === 'microsoft'
-                ? copy.translationService
-                : t('模型', 'Model', '模型', 'モデル')}
-            </h2>
-            {ready && settings.provider === 'microsoft' ? (
-              <span className="popup-model-id">Microsoft Translate</span>
-            ) : ready && settings.model.trim() ? (
+            <h2 id="popup-model-label">{t('模型', 'Model', '模型', 'モデル')}</h2>
+            {ready && settings.model.trim() ? (
               <code className="popup-model-id" title={settings.model}>
                 {settings.model}
               </code>
