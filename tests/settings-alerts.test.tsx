@@ -529,8 +529,8 @@ it('resets each subtitle style section independently to its default values', asy
   });
 
   for (const [heading, expected] of [
-    ['Source style', { ...custom, original: { color: '#FFFFFF', size: 12 } }],
-    ['Translation style', { ...custom, translation: { color: '#FFFFFF', size: 12 } }],
+    ['Source style', { ...custom, original: { color: '#FFFFFF', size: 22 } }],
+    ['Translation style', { ...custom, translation: { color: '#FFFFFF', size: 22 } }],
     [
       'Spacing and background',
       {

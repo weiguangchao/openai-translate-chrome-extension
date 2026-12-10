@@ -146,7 +146,7 @@ Source references: [popup controls and page status](../../src/ui/Popup.tsx), [pa
 
 The full settings page provides separate source and translation colors and font sizes, plus preset color buttons. Font sizes range from 12 to 48 px, line spacing from 0 to 24 px, and background opacity from 0% to 90%. The background covers the whole subtitle area.
 
-Both text colors default to white (#FFFFFF) and both font sizes default to 12 px, with line spacing at 6 px and background opacity at 45%. During playback, font sizes and line spacing shrink in narrow players but never grow past the configured values.
+Both text colors default to white (#FFFFFF) and both font sizes default to 22 px, with line spacing at 6 px and background opacity at 45%. During playback, font sizes and line spacing shrink in narrow players but never grow past the configured values.
 
 The style preview follows the current edits and supports switching samples and an expanded view. Both previews grow to keep the sample captions complete at large font sizes. The expanded view scrolls when needed in a short window. Each style section has a "Reset style" button that restores only that section's settings (source style, translation style, or spacing and background) without resetting other sections, the translation service, or the language. Previewed and reset styles must be saved before they apply to video pages.
 
