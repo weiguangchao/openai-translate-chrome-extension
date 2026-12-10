@@ -3,7 +3,7 @@ import { mkdtemp, mkdir, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Resvg } from '@resvg/resvg-js';
-import { renderIcons } from './build-icons.mjs';
+import { ALPHA_UI_LOGO, renderIcons, toAlphaIndexHtml, toAlphaSvg } from './build-icons.mjs';
 
 const output = await mkdtemp(join(tmpdir(), 'subline-icons-'));
 try {
@@ -104,6 +104,24 @@ try {
       await assert.rejects(renderIcons(output, transform), /must use smooth curve rendering/);
     }
   }
+  await renderIcons(output, toAlphaSvg);
+  const alphaLogo = await readFile(uiLogo, 'utf8');
+  for (const color of ['#9382ED', '#6554D9', '#5747C4', '#E9E4FF']) {
+    assert.ok(!alphaLogo.includes(color), `alpha UI logo must not keep store color ${color}`);
+  }
+  for (const color of ['#F285B2', '#DF528C', '#C83E77', '#FFE4EF']) {
+    assert.ok(alphaLogo.includes(color), `alpha UI logo must include alpha color ${color}`);
+  }
+  const builtIndex = (await readFile('index.html', 'utf8')).replace(
+    'href="/logo-ui.svg"',
+    'href="./logo-ui.svg"',
+  );
+  const alphaIndex = toAlphaIndexHtml(builtIndex);
+  assert.ok(
+    alphaIndex.includes(`<link rel="icon" type="image/svg+xml" href="./${ALPHA_UI_LOGO}" />`),
+  );
+  assert.ok(alphaIndex.includes('<meta name="theme-color" content="#df528c" />'));
+  assert.ok(!alphaIndex.includes('href="./logo-ui.svg"'));
 } finally {
   await rm(output, { recursive: true, force: true });
 }
