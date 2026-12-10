@@ -66,7 +66,7 @@ export const DEFAULT_SETTINGS: Settings = {
   providerConsent: '',
   targetLanguage: 'zh-CN',
   uiLanguage: '',
-  original: { color: '#FFFFFF', size: 24 },
+  original: { color: '#FFFFFF', size: 22 },
   translation: { color: '#FFFFFF', size: 22 },
   backgroundOpacity: 45,
   subtitleGap: 6,

@@ -43,6 +43,10 @@ test('x: captions resize with a small player without losing text or changing tim
     'x',
     info,
     async (p) => {
+      await p.settings({
+        original: { size: 24, color: '#FFFFFF' },
+        translation: { size: 22, color: '#FFFFFF' },
+      });
       await p.seek(36);
       await p.play();
       await p.pair(longCaptionParts[0], longTranslations[0]);

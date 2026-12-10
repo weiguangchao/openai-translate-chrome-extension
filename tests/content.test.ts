@@ -106,7 +106,7 @@ it('discards settings replies from before pagehide and loads current settings on
   const original = document
     .querySelector('[data-subline-overlay]')!
     .shadowRoot!.querySelector<HTMLElement>('.original')!;
-  expect(original.style.fontSize).toBe('clamp(14px, 3.75cqw, 24px)');
+  expect(original.style.fontSize).toBe('clamp(14px, 3.4375cqw, 22px)');
 });
 
 it('streams the displayed caption state while the popup stays connected', async () => {

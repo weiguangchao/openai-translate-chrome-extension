@@ -501,3 +501,53 @@ it('keeps saving independent of connection tests and retains a failed result aft
     'Not tested this session',
   );
 });
+
+it('resets each subtitle style section independently to its default values', async () => {
+  const custom = {
+    original: { color: '#FFE3A3', size: 30 },
+    translation: { color: '#B8E5CF', size: 28 },
+    subtitleGap: 16,
+    backgroundOpacity: 80,
+  };
+  const resetButtonFor = (heading: string) =>
+    [...document.querySelectorAll<HTMLElement>('.settings-section')]
+      .find((section) => section.querySelector('h2')?.textContent === heading)
+      ?.querySelector<HTMLButtonElement>('.reset-style');
+  const currentStyle = () => ({
+    original: {
+      color: document.querySelector<HTMLInputElement>('#original-color')!.value.toUpperCase(),
+      size: Number(document.querySelector<HTMLInputElement>('#original-size')!.value),
+    },
+    translation: {
+      color: document.querySelector<HTMLInputElement>('#translation-color')!.value.toUpperCase(),
+      size: Number(document.querySelector<HTMLInputElement>('#translation-size')!.value),
+    },
+    subtitleGap: Number(document.querySelector<HTMLInputElement>('#subtitle-gap')!.value),
+    backgroundOpacity: Number(
+      document.querySelector<HTMLInputElement>('#background-opacity')!.value,
+    ),
+  });
+
+  for (const [heading, expected] of [
+    ['Source style', { ...custom, original: { color: '#FFFFFF', size: 22 } }],
+    ['Translation style', { ...custom, translation: { color: '#FFFFFF', size: 22 } }],
+    [
+      'Spacing and background',
+      {
+        ...custom,
+        subtitleGap: DEFAULT_SETTINGS.subtitleGap,
+        backgroundOpacity: DEFAULT_SETTINGS.backgroundOpacity,
+      },
+    ],
+  ] as const) {
+    stored = { ...stored, ...structuredClone(custom) };
+    await act(async () => root.unmount());
+    root = createRoot(document.getElementById('root')!);
+    window.history.replaceState(null, '', '#appearance');
+    await act(async () => root.render(<App />));
+    const button = resetButtonFor(heading);
+    expect(button?.textContent?.trim()).toBe('Reset style');
+    await act(async () => button!.click());
+    expect(currentStyle()).toEqual(expected);
+  }
+});
