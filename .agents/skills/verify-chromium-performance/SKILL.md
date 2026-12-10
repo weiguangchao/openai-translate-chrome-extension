@@ -14,5 +14,5 @@ python3 .agents/skills/debug-chromium/scripts/report.py RESULTS
 
 - Report metrics only from `measure.py` output, never from hand-driven `live.py` traces. `measure.py` saves the results table as `RESULTS/report.md`; `report.py RESULTS` recomputes it. Put that table and its notes, unchanged, in every reply with results, including interim ones, and name the platforms, Providers and builds measured.
 - Invalid runs stop for inspection. Preserve them, never raise timeouts or weaken validity checks, and resume with `--resume`.
-- YouTube can refuse headless playback on some networks (`LOGIN_REQUIRED`, or HTTP 200 with a stream-protection rejection). Measure X or switch networks. A fresh X profile starts with subtitles off; the plan's `captions` turns them on.
+- YouTube can refuse playback on some networks (`LOGIN_REQUIRED`, or HTTP 200 with a stream-protection rejection, especially in `--headless` mode). Prefer default headed setup, measure X, or switch networks. A fresh X profile starts with subtitles off; the plan's `captions` turns them on.
 - Check screenshots or the `overlay` action for occlusion by login or reply panels; never hide page elements with CSS to pass.
