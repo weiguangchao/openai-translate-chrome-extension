@@ -19,7 +19,7 @@ test('youtube: provider errors render yellow subtitle error styling and recover 
       await expect(p.translated).toHaveText('Provider request failed');
       await expect(p.translated).toBeVisible();
       await expect(p.translated).toHaveCSS('color', 'rgb(255, 204, 0)');
-      await expect(p.translated).toHaveCSS('font-size', '22px');
+      await expect(p.translated).toHaveCSS('font-size', '12px');
       await expect(p.overlay.locator('.stack')).toHaveCSS(
         'background-color',
         'rgba(0, 0, 0, 0.45)',

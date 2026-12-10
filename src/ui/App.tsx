@@ -992,6 +992,14 @@ export function App() {
                             <span>48 px</span>
                           </div>
                         </div>
+                        <button
+                          type="button"
+                          className="text-button reset-style"
+                          onClick={() => update(kind, { ...DEFAULT_SETTINGS[kind] })}
+                        >
+                          <RotateCcw size={13} />{' '}
+                          {t('恢复默认样式', 'Reset style', '恢復預設樣式', 'スタイルをリセット')}
+                        </button>
                       </Section>
                     ))}
                     <Section
@@ -1047,12 +1055,11 @@ export function App() {
                         </div>
                       </div>
                       <button
+                        type="button"
                         className="text-button reset-style"
                         onClick={() =>
                           setSettings((previous) => ({
                             ...previous,
-                            original: { ...DEFAULT_SETTINGS.original },
-                            translation: { ...DEFAULT_SETTINGS.translation },
                             subtitleGap: DEFAULT_SETTINGS.subtitleGap,
                             backgroundOpacity: DEFAULT_SETTINGS.backgroundOpacity,
                           }))
