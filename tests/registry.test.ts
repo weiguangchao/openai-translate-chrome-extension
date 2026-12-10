@@ -7,20 +7,14 @@ const { content_scripts: scripts, host_permissions: hosts } = manifest as {
   host_permissions: string[];
 };
 
-it('injects each platform page and content script exactly on its registered sites', () => {
+it('injects the shared page and content scripts exactly on registered sites', () => {
   expect(PLATFORMS.map(({ id }) => id)).toEqual(['youtube', 'x']);
   expect(hosts).toEqual(platformMatches);
-  expect(scripts).toHaveLength(PLATFORMS.length * 2);
-  for (const platform of PLATFORMS) {
-    const own = scripts.filter((script) =>
-      script.js.every((file) => file.startsWith(`${platform.id}-`)),
-    );
-    expect(own.map(({ js, world }) => [js, world ?? 'ISOLATED'])).toEqual([
-      [[`${platform.id}-page.js`], 'MAIN'],
-      [[`${platform.id}-content.js`], 'ISOLATED'],
-    ]);
-    for (const script of own) expect(script.matches).toEqual(platform.matches);
-  }
+  expect(scripts.map(({ js, world }) => [js, world ?? 'ISOLATED'])).toEqual([
+    [['page.js'], 'MAIN'],
+    [['content.js'], 'ISOLATED'],
+  ]);
+  for (const script of scripts) expect(script.matches).toEqual(platformMatches);
 });
 
 it('recognizes registered sites and rejects lookalike or insecure hosts', () => {

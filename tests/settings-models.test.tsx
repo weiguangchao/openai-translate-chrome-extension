@@ -1,5 +1,5 @@
-import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
+import { act } from './fixtures/act';
+import { createRoot } from 'preact/compat/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { DEFAULT_SETTINGS, type Settings } from '../src/shared/settings';
 import {
@@ -22,7 +22,7 @@ vi.mock('../src/shared/storage', () => ({
   saveSettings: vi.fn(),
 }));
 
-let root: Root;
+let root: ReturnType<typeof createRoot>;
 let settings: Settings;
 
 beforeEach(() => {

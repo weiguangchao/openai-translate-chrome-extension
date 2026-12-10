@@ -4,7 +4,7 @@ import { classifySettingsChange, type PublicSettings } from '../shared/settings'
 import type { SourceFailure, SourceMode } from './bridge/protocol';
 import { ExtensionConnection } from './connection';
 import { visible } from './dom';
-import { selectedTrack } from './native';
+import { selectedTrack } from './track';
 import { SubtitleOverlay } from './overlay';
 import type { CaptionSource, LiveCaption, Platform, PlatformFactory } from './platform';
 import { PlayerLogo } from './player-logo';

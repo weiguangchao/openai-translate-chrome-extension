@@ -1,5 +1,5 @@
 import { languageTrack } from '../../core/languages';
-import { captionText, selectedTrack } from '../../core/native';
+import { captionText, selectedTrack } from '../../core/track';
 import type { LiveCaption } from '../../core/platform';
 import { visible } from '../../core/dom';
 

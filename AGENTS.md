@@ -1,6 +1,6 @@
 # Subline
 
-Subline is a Chrome Manifest V3 extension that shows bilingual subtitles on YouTube and X. It translates existing video captions through Microsoft Translate or the user's OpenAI-compatible API and caches translations for replay. The project uses TypeScript, React, and Vite and has no backend.
+Subline is a Chrome Manifest V3 extension that shows bilingual subtitles on YouTube and X. It translates existing video captions through Microsoft Translate or the user's OpenAI-compatible API and caches translations for replay. The project uses TypeScript, Preact, and Vite and has no backend.
 
 `npm run verify` runs what CI runs. ESLint, `scripts/check-*.mjs` and the tests enforce the project's rules, and their messages say what to do.
 

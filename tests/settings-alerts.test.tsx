@@ -1,5 +1,5 @@
-import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
+import { act } from './fixtures/act';
+import { createRoot } from 'preact/compat/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { browserUiLanguage, setUiLanguage } from '../src/shared/i18n';
 import { DEFAULT_SETTINGS, applySettingsPatch, type Settings } from '../src/shared/settings';
@@ -26,7 +26,7 @@ vi.mock('../src/shared/storage', () => ({
   saveSettings: vi.fn(),
 }));
 
-let root: Root;
+let root: ReturnType<typeof createRoot>;
 let stored: Settings;
 
 beforeEach(() => {
@@ -80,7 +80,9 @@ async function click(selector: string) {
 }
 
 async function advance(milliseconds: number) {
-  await act(async () => vi.advanceTimersByTime(milliseconds));
+  await act(async () => {
+    vi.advanceTimersByTime(milliseconds);
+  });
 }
 
 it('keeps edits made while saving as an unsaved draft', async () => {
@@ -161,11 +163,11 @@ it('discards edits across pages while keeping the persisted settings intact', as
   await click('[aria-label="Enable subtitles"]');
   await click('input[name="settings-display-mode"][value="true"]');
   const navigate = async (name: string) => {
-    await act(async () =>
+    await act(async () => {
       [...document.querySelectorAll('nav button')]
         .find((button) => button.textContent === name)
-        ?.dispatchEvent(new MouseEvent('click', { bubbles: true })),
-    );
+        ?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
   };
   await navigate('About');
   expect(document.querySelector('.save-button')?.textContent).toContain('Save changes');
@@ -296,7 +298,9 @@ it('does not reset scroll or focus after the hashchange caused by in-app validat
   const input = document.querySelector<HTMLInputElement>('#base-url')!;
   expect(document.activeElement).toBe(input);
   scroll.mockClear();
-  await act(async () => window.dispatchEvent(new HashChangeEvent('hashchange')));
+  await act(async () => {
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+  });
   expect(scroll).not.toHaveBeenCalled();
   expect(document.activeElement).toBe(input);
   expect(document.querySelector('.alert-layer')).toBeNull();

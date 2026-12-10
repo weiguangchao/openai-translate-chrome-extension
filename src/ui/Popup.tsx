@@ -2,8 +2,8 @@ import { t } from '../shared/i18n';
 import { LANGUAGES } from '../shared/languages';
 import { PAGE_STATUSES, type PageStatus } from '../shared/messages';
 import { platformForUrl } from '../shared/platforms';
-import { useEffect, useRef, useState } from 'react';
-import { Check, ChevronDown, ChevronRight, CircleAlert, Settings2 } from 'lucide-react';
+import { useEffect, useRef, useState } from 'preact/hooks';
+import { Check, ChevronDown, ChevronRight, CircleAlert, Settings2 } from './icons';
 import {
   DEFAULT_SETTINGS,
   hasProviderConsent,

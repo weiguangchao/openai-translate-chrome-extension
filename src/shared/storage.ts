@@ -141,7 +141,7 @@ export async function apiAction(
   kind: 'models' | 'test',
   settings: Settings,
 ): Promise<string[] | string> {
-  if (!isExtension)
+  if (!__SUBLINE_EXTENSION_BUILD__ && !isExtension)
     return kind === 'models'
       ? fetchModels(settings)
       : translate(settings, 'The world is full of wonderful things.');

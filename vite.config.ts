@@ -1,11 +1,10 @@
 import { configDefaults, defineConfig } from 'vitest/config';
-import react from '@vitejs/plugin-react';
 import { domTestProjects, testInclude } from './scripts/test-projects';
 
 export default defineConfig({
-  plugins: [react()],
+  esbuild: { jsx: 'automatic', jsxImportSource: 'preact' },
   base: './',
-  define: { __SUBLINE_BUILD_DATE__: 'undefined' },
+  define: { __SUBLINE_BUILD_DATE__: 'undefined', __SUBLINE_EXTENSION_BUILD__: 'false' },
   build: { rollupOptions: { input: { options: 'index.html', popup: 'popup.html' } } },
   test: {
     maxWorkers: process.env.CI ? 4 : 1,

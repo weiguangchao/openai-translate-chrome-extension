@@ -262,6 +262,8 @@ const dependencyBoundaries = {
       platforms: ['extension', 'ui'],
       ui: ['core', 'platforms', 'extension'],
       'main.tsx': ['core', 'platforms', 'extension'],
+      'page.ts': ['extension', 'ui'],
+      'content.ts': ['extension', 'ui'],
     }[layer];
     if (!forbidden) return {};
     function check(source) {

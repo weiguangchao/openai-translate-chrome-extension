@@ -1,5 +1,4 @@
-import React from 'react';
-import ReactDOM from 'react-dom/client';
+import { render } from 'preact';
 import { App } from './ui/App';
 import { Popup } from './ui/Popup';
 import { setUiLanguage, t, uiLanguage } from './shared/i18n';
@@ -20,7 +19,5 @@ void loadUiLanguage()
         'Subline 雙語字幕',
         'Subline バイリンガル字幕',
       );
-    ReactDOM.createRoot(document.getElementById('root')!).render(
-      <React.StrictMode>{popup ? <Popup /> : <App />}</React.StrictMode>,
-    );
+    render(popup ? <Popup /> : <App />, document.getElementById('root')!);
   });

@@ -1,5 +1,5 @@
-import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
+import { act } from './fixtures/act';
+import { createRoot } from 'preact/compat/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { DEFAULT_SETTINGS, applySettingsPatch, type Settings } from '../src/shared/settings';
 import { loadSettings, saveSettings } from '../src/shared/storage';
@@ -13,7 +13,7 @@ vi.mock('../src/shared/storage', () => ({
   saveSettings: vi.fn(),
 }));
 
-let root: Root;
+let root: ReturnType<typeof createRoot>;
 let stored: Settings;
 const openOptionsPage = vi.fn();
 const createTab = vi.fn();

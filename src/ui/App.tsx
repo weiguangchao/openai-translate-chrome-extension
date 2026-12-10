@@ -1,5 +1,6 @@
 import { isUiLanguage, setUiLanguage, t, uiLanguage, UI_LANGUAGES } from '../shared/i18n';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { type ComponentChildren } from 'preact';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import {
   Check,
   ChevronRight,
@@ -17,7 +18,7 @@ import {
   Settings2,
   ShieldCheck,
   SlidersHorizontal,
-} from 'lucide-react';
+} from './icons';
 import {
   DEFAULT_SETTINGS,
   applySettingsPatch,
@@ -108,11 +109,11 @@ function Section({
   children,
   className = '',
 }: {
-  icon?: ReactNode;
+  icon?: ComponentChildren;
   title: string;
   description?: string;
-  action?: ReactNode;
-  children: ReactNode;
+  action?: ComponentChildren;
+  children: ComponentChildren;
   className?: string;
 }) {
   return (
@@ -677,9 +678,9 @@ export function App() {
                               aria-invalid={Boolean(baseUrlError)}
                               aria-describedby={baseUrlError ? 'base-url-error' : 'base-url-hint'}
                               value={settings.baseUrl}
-                              onChange={(event) => update('baseUrl', event.target.value)}
+                              onInput={(event) => update('baseUrl', event.currentTarget.value)}
                               placeholder="https://api.openai.com/v1"
-                              spellCheck={false}
+                              spellcheck={false}
                             />
                           </div>
                           {baseUrlError && (
@@ -702,9 +703,9 @@ export function App() {
                             <LockKeyhole size={16} />
                             <input
                               id="api-key"
-                              type={showKey ? 'text' : 'password'}
+                              type={(showKey ? 'text' : 'password') as 'text'}
                               value={settings.apiKey}
-                              onChange={(event) => update('apiKey', event.target.value)}
+                              onInput={(event) => update('apiKey', event.currentTarget.value)}
                               placeholder={t(
                                 '输入你的 API Key',
                                 'Enter your API Key',
@@ -712,7 +713,7 @@ export function App() {
                                 'API Key を入力',
                               )}
                               autoComplete="off"
-                              spellCheck={false}
+                              spellcheck={false}
                             />
                             <button
                               type="button"
@@ -754,14 +755,14 @@ export function App() {
                               <input
                                 id="model"
                                 value={settings.model}
-                                onChange={(event) => update('model', event.target.value)}
+                                onInput={(event) => update('model', event.currentTarget.value)}
                                 placeholder={t(
                                   '输入服务商提供的 Model ID',
                                   'Enter the Model ID from your provider',
                                   '輸入服務商提供的 Model ID',
                                   'プロバイダーの Model ID を入力',
                                 )}
-                                spellCheck={false}
+                                spellcheck={false}
                               />
                             ) : (
                               <Select
@@ -828,7 +829,7 @@ export function App() {
                               const origins = new Set(
                                 settings.providerConsent.split(',').filter(Boolean),
                               );
-                              if (event.target.checked) origins.add(origin);
+                              if (event.currentTarget.checked) origins.add(origin);
                               else origins.delete(origin);
                               update('providerConsent', [...origins].join(','));
                             }}
@@ -848,7 +849,7 @@ export function App() {
                               const origins = new Set(
                                 settings.providerConsent.split(',').filter(Boolean),
                               );
-                              if (event.target.checked) origins.add(MICROSOFT_ORIGIN);
+                              if (event.currentTarget.checked) origins.add(MICROSOFT_ORIGIN);
                               else origins.delete(MICROSOFT_ORIGIN);
                               update('providerConsent', [...origins].join(','));
                             }}
@@ -909,8 +910,11 @@ export function App() {
                                 id={`${kind}-color`}
                                 type="color"
                                 value={settings[kind].color}
-                                onChange={(event) =>
-                                  update(kind, { ...settings[kind], color: event.target.value })
+                                onInput={(event) =>
+                                  update(kind, {
+                                    ...settings[kind],
+                                    color: event.currentTarget.value,
+                                  })
                                 }
                               />
                               <span className="sr-only">
@@ -983,8 +987,11 @@ export function App() {
                             min={12}
                             max={48}
                             value={settings[kind].size}
-                            onChange={(event) =>
-                              update(kind, { ...settings[kind], size: Number(event.target.value) })
+                            onInput={(event) =>
+                              update(kind, {
+                                ...settings[kind],
+                                size: Number(event.currentTarget.value),
+                              })
                             }
                           />
                           <div className="range-labels">
@@ -1019,7 +1026,9 @@ export function App() {
                           min={0}
                           max={24}
                           value={settings.subtitleGap}
-                          onChange={(event) => update('subtitleGap', Number(event.target.value))}
+                          onInput={(event) =>
+                            update('subtitleGap', Number(event.currentTarget.value))
+                          }
                         />
                         <div className="range-labels">
                           <span>{t('紧凑', 'Compact', '緊湊', '狭い')}</span>
@@ -1045,8 +1054,8 @@ export function App() {
                           min={0}
                           max={90}
                           value={settings.backgroundOpacity}
-                          onChange={(event) =>
-                            update('backgroundOpacity', Number(event.target.value))
+                          onInput={(event) =>
+                            update('backgroundOpacity', Number(event.currentTarget.value))
                           }
                         />
                         <div className="range-labels">

@@ -28,23 +28,19 @@
   },
   "dependencies": {
     "@echogarden/text-segmentation": "^0.8.1",
-    "lucide-react": "^0.468.0",
-    "react": "^19.0.0",
-    "react-dom": "^19.0.0"
+    "preact": "^11.3.0"
   },
   "devDependencies": {
     "@playwright/test": "1.63.0",
     "@resvg/resvg-js": "2.6.2",
     "@types/chrome": "^0.0.287",
     "@types/node": "24.19.1",
-    "@types/react": "^19.0.0",
-    "@types/react-dom": "^19.0.0",
     "@typescript-eslint/parser": "^8.71.0",
-    "@vitejs/plugin-react": "^4.3.4",
     "esbuild": "^0.25.0",
     "eslint": "^10.11.0",
     "fake-indexeddb": "^6.2.5",
     "jsdom": "^26.0.0",
+    "preact-render-to-string": "^6.8.4",
     "prettier": "^3.9.9",
     "typescript": "~5.7.2",
     "vite": "^6.0.5",

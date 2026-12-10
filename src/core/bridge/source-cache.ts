@@ -1,12 +1,12 @@
-import type { TimedCue } from '../cues';
-import type { TimelineState } from './protocol';
+import type { CaptionInput } from '../cues';
+import type { CaptionKind, TimelineState } from './protocol';
 
 export class SourceCache {
-  private current: TimelineState = { mode: 'checking', source: null, language: null };
+  private current: TimelineState<CaptionInput> = { mode: 'checking', source: null, language: null };
   private version = 0;
 
-  get state(): Readonly<Omit<TimelineState, 'source'>> & {
-    readonly source: readonly Readonly<TimedCue>[] | null;
+  get state(): Readonly<Omit<TimelineState<CaptionInput>, 'source'>> & {
+    readonly source: readonly Readonly<CaptionInput>[] | null;
   } {
     return this.current;
   }
@@ -36,15 +36,16 @@ export class SourceCache {
     };
   }
 
-  update(patch: Partial<Pick<TimelineState, 'mode' | 'source' | 'failure'>>): void {
-    this.current = { ...this.current, ...patch };
+  update(patch: Partial<Pick<TimelineState<CaptionInput>, 'mode' | 'source' | 'failure'>>): void {
+    this.current = { ...this.current, ...patch, captionKind: undefined };
     this.version++;
   }
 
   load(
     resource: string,
-    read: (signal: AbortSignal) => Promise<TimedCue[]>,
-    fallback: TimedCue[] | null = null,
+    read: (signal: AbortSignal) => Promise<CaptionInput[]>,
+    fallback: CaptionInput[] | null = null,
+    captionKind?: CaptionKind,
   ): void {
     if (this.loaded) return;
     if (resource !== this.resource) {
@@ -57,7 +58,7 @@ export class SourceCache {
     void read(active.signal)
       .then((source) => {
         if (active.signal.aborted) return;
-        this.current = { ...this.current, mode: 'model', source, failure: undefined };
+        this.current = { ...this.current, mode: 'model', source, captionKind, failure: undefined };
         this.loaded = true;
         this.version++;
         this.changed();
@@ -65,7 +66,13 @@ export class SourceCache {
       .catch(() => {
         if (active.signal.aborted) return;
         this.retryAt = Date.now() + 15000;
-        this.current = { ...this.current, mode: 'model', source: fallback, failure: 'download' };
+        this.current = {
+          ...this.current,
+          mode: 'model',
+          source: fallback,
+          captionKind: undefined,
+          failure: 'download',
+        };
         this.version++;
         this.changed();
       })

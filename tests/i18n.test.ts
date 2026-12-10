@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { createElement } from 'react';
-import { renderToStaticMarkup } from 'react-dom/server';
+import { h } from 'preact';
+import { renderToStaticMarkup } from 'preact-render-to-string';
 import { browserUiLanguage, setUiLanguage, uiLanguage } from '../src/shared/i18n';
 import { DEFAULT_SETTINGS, normalizeSettings } from '../src/shared/settings';
 import { App } from '../src/ui/App';
@@ -40,7 +40,7 @@ it('detects browser UI language across locales and keeps saved valid values only
 
 it('renders the settings page and popup in every supported interface language', () => {
   vi.stubGlobal('navigator', { language: 'fr-FR' });
-  renderToStaticMarkup(createElement(App));
+  renderToStaticMarkup(h(App, null));
   for (const { language, settingsText, popupText } of [
     {
       language: 'zh-CN',
@@ -64,8 +64,8 @@ it('renders the settings page and popup in every supported interface language', 
     },
   ] as const) {
     setUiLanguage(language);
-    const settings = renderToStaticMarkup(createElement(App));
-    const popup = renderToStaticMarkup(createElement(Popup));
+    const settings = renderToStaticMarkup(h(App, null));
+    const popup = renderToStaticMarkup(h(Popup, null));
     for (const text of settingsText) expect(settings, language).toContain(text);
     for (const text of popupText) expect(popup, language).toContain(text);
   }

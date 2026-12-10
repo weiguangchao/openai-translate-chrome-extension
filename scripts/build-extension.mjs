@@ -13,7 +13,10 @@ const LOCAL_NAME = `Subline · ${buildDate}`;
 const alpha = process.argv.includes('--alpha');
 
 await buildPages({
-  define: { __SUBLINE_BUILD_DATE__: alpha ? JSON.stringify(buildDate) : 'undefined' },
+  define: {
+    __SUBLINE_BUILD_DATE__: alpha ? JSON.stringify(buildDate) : 'undefined',
+    __SUBLINE_EXTENSION_BUILD__: 'true',
+  },
 });
 
 const alphaLogo = {
@@ -32,13 +35,12 @@ await build({
   bundle: true,
   format: 'esm',
   target: 'chrome120',
+  define: { __SUBLINE_EXTENSION_BUILD__: 'true' },
   minify: true,
 });
 for (const [entry, output] of [
-  ['src/platforms/youtube/page.ts', 'youtube-page.js'],
-  ['src/platforms/youtube/content.ts', 'youtube-content.js'],
-  ['src/platforms/x/page.ts', 'x-page.js'],
-  ['src/platforms/x/content.ts', 'x-content.js'],
+  ['src/page.ts', 'page.js'],
+  ['src/content.ts', 'content.js'],
 ])
   await build({
     entryPoints: [entry],

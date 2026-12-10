@@ -1,7 +1,8 @@
 import { t } from '../shared/i18n';
 import { LANGUAGES } from '../shared/languages';
-import { Check, ChevronDown, Expand, Subtitles, X } from 'lucide-react';
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { type ComponentChildren } from 'preact';
+import { useEffect, useRef, useState } from 'preact/hooks';
+import { Check, ChevronDown, Expand, Subtitles, X } from './icons';
 import { type Settings } from '../shared/settings';
 import { isExtension } from '../shared/storage';
 import { copy } from './copy';
@@ -64,7 +65,7 @@ export function Select({
   id: string;
   value: string;
   onChange: (value: string) => void;
-  children: ReactNode;
+  children: ComponentChildren;
   disabled?: boolean;
 }) {
   return (
@@ -72,7 +73,7 @@ export function Select({
       <select
         id={id}
         value={value}
-        onChange={(event) => onChange(event.target.value)}
+        onChange={(event) => onChange(event.currentTarget.value)}
         disabled={disabled}
       >
         {children}
@@ -167,7 +168,13 @@ export function GithubMark() {
     </svg>
   );
 }
-function PreviewDialog({ children, onClose }: { children: ReactNode; onClose: () => void }) {
+function PreviewDialog({
+  children,
+  onClose,
+}: {
+  children: ComponentChildren;
+  onClose: () => void;
+}) {
   const ref = useRef<HTMLDialogElement>(null);
   function close() {
     ref.current?.close();
@@ -224,7 +231,7 @@ export function SubtitlePreview({ settings }: { settings: Settings }) {
   const expandButton = useRef<HTMLButtonElement>(null);
   const [sample, setSample] = useState(0);
   const sampleText = (language: string) => (SAMPLES[language] ?? SAMPLES.en)[sample];
-  const style = (kind: 'original' | 'translation'): CSSProperties => ({
+  const style = (kind: 'original' | 'translation') => ({
     color: settings[kind].color,
     fontSize: settings[kind].size,
   });

@@ -1,11 +1,7 @@
-import type { TimedCue } from './cues';
+import type { CaptionInput, TimedCue } from './cues';
 import { captionDisplayLimit, sentencePauseSeconds } from '../shared/tuning';
 import { segmenterFor, subtitleDisplayLength, type TextRange } from '../shared/segmenter';
 
-interface CaptionInput extends TimedCue {
-  parts?: TimedCue[];
-  wordTimed?: boolean;
-}
 interface TextSpan extends TimedCue {
   from: number;
   to: number;
@@ -112,11 +108,11 @@ export async function subtitleCaptions(
 }
 
 export async function authoredSubtitleCaptions(
-  cues: readonly TimedCue[],
+  cues: readonly CaptionInput[],
   language: string,
 ): Promise<TimedCue[]> {
   const captions: TimedCue[] = [];
-  let run: TimedCue[] = [];
+  let run: CaptionInput[] = [];
   let latestEnd = -Infinity;
   const flush = async () => {
     captions.push(...(await subtitleCaptions(run, language)));
@@ -128,7 +124,11 @@ export async function authoredSubtitleCaptions(
     latestEnd = Math.max(latestEnd, cue.endTime);
     if (overlapping) {
       await flush();
-      captions.push({ ...cue, text: cue.text.replace(/\s+/g, ' ').trim() });
+      captions.push({
+        startTime: cue.startTime,
+        endTime: cue.endTime,
+        text: cue.text.replace(/\s+/g, ' ').trim(),
+      });
     } else run.push(cue);
   }
   await flush();
