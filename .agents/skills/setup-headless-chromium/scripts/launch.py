@@ -205,6 +205,74 @@ def interrupted(signum, _frame):
     raise KeyboardInterrupt(signal.Signals(signum).name)
 
 
+def stop_xvfb(process):
+    if process.poll() is None:
+        try:
+            os.killpg(process.pid, signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+        try:
+            process.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            process.wait()
+
+
+def start_xvfb(window_size):
+    xvfb = shutil.which("Xvfb")
+    if not xvfb:
+        raise RuntimeError(
+            "Headed mode on Linux without DISPLAY or WAYLAND_DISPLAY needs Xvfb, or pass --headless"
+        )
+    width, height = window_size.split(",")
+    read_fd, write_fd = os.pipe()
+    os.set_inheritable(write_fd, True)
+    process = None
+    try:
+        process = subprocess.Popen(
+            [xvfb, "-displayfd", str(write_fd), "-screen", "0", f"{width}x{height}x24", "-nolisten", "tcp"],
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+            pass_fds=(write_fd,), start_new_session=True,
+        )
+        os.close(write_fd)
+        write_fd = None
+        chunks = []
+        deadline = time.monotonic() + 10
+        os.set_blocking(read_fd, False)
+        while time.monotonic() < deadline:
+            try:
+                chunk = os.read(read_fd, 64)
+            except BlockingIOError:
+                if process.poll() is not None:
+                    break
+                time.sleep(0.05)
+                continue
+            if not chunk:
+                break
+            chunks.append(chunk)
+            if b"\n" in chunk:
+                break
+        display_num = b"".join(chunks).decode("ascii", errors="replace").strip()
+        if not display_num.isdigit():
+            stop_xvfb(process)
+            stderr = (process.stderr.read().decode("utf-8", errors="replace") if process.stderr else "").strip()
+            raise RuntimeError(f"Xvfb failed to start{f': {stderr[:300]}' if stderr else ''}")
+        return process, f":{display_num}"
+    except BaseException:
+        if write_fd is not None:
+            os.close(write_fd)
+        if process is not None:
+            stop_xvfb(process)
+            if process.stderr is not None:
+                process.stderr.close()
+        raise
+    finally:
+        os.close(read_fd)
+
+
 def main():
     parser = argparse.ArgumentParser(description="Launch isolated Chromium.", allow_abbrev=False)
     parser.add_argument("--browser", type=Path, required=True)
@@ -212,6 +280,12 @@ def main():
     parser.add_argument("--output", type=Path, required=True,
                         help="Task-owned directory without an earlier session.json")
     parser.add_argument("--window-size", default="1280,900")
+    display_mode = parser.add_mutually_exclusive_group()
+    display_mode.add_argument("--headed", action="store_const", dest="mode", const="headed",
+                              help="Launch Chromium with a visible window (default; uses Xvfb on Linux without a display)")
+    display_mode.add_argument("--headless", action="store_const", dest="mode", const="headless",
+                              help="Launch Chromium in headless mode (--headless=new)")
+    parser.set_defaults(mode="headed")
     parser.add_argument("--provider", choices=("openai",),
                         help="Save this Provider in the settings page and pass its connection test")
     parser.add_argument("--provider-env", type=Path,
@@ -233,6 +307,14 @@ def main():
     setup = provider_setup(args, parser)
     if (output / "session.json").exists():
         parser.error("--output already holds a launch; use a new directory")
+    needs_xvfb = (
+        args.mode == "headed"
+        and platform.system() == "Linux"
+        and not os.environ.get("DISPLAY")
+        and not os.environ.get("WAYLAND_DISPLAY")
+    )
+    if needs_xvfb and not shutil.which("Xvfb"):
+        parser.error("Headed mode on Linux without DISPLAY or WAYLAND_DISPLAY needs Xvfb, or pass --headless")
     if args.background:
         return background(output, [arg for arg in sys.argv[1:] if arg != "--background"])
     version = subprocess.run([str(browser), "--version"], check=True,
@@ -251,7 +333,8 @@ def main():
         reservation.bind(("127.0.0.1", 0))
         port = reservation.getsockname()[1]
     flags = [
-        "--headless=new", f"--user-data-dir={profile}",
+        *(["--headless=new"] if args.mode == "headless" else []),
+        f"--user-data-dir={profile}",
         "--remote-debugging-address=127.0.0.1", f"--remote-debugging-port={port}",
         f"--user-agent={ua}", f"--window-size={args.window_size}",
         f"--disable-extensions-except={extension}", f"--load-extension={extension}",
@@ -261,7 +344,7 @@ def main():
         "--disable-backgrounding-occluded-windows", "about:blank",
     ]
     record = {
-        "state": "starting", "launcher_pid": os.getpid(), "browser_pid": None,
+        "state": "starting", "mode": args.mode, "launcher_pid": os.getpid(), "browser_pid": None,
         "browser": str(browser), "version": version, "extension": str(extension),
         "fingerprint": fingerprint(extension), "profile": str(profile), "port": port,
         "user_agent": ua, "flags": flags,
@@ -274,12 +357,20 @@ def main():
         pending.replace(output / "session.json")
 
     process = None
+    xvfb_process = None
     signal.signal(signal.SIGTERM, interrupted)
     signal.signal(signal.SIGINT, interrupted)
     try:
         save()
+        child_env = os.environ.copy()
+        if needs_xvfb:
+            xvfb_process, display = start_xvfb(args.window_size)
+            child_env["DISPLAY"] = display
+            record["display"] = display
+            record["xvfb_pid"] = xvfb_process.pid
+            save()
         with (output / "chromium.log").open("w") as log:
-            process = subprocess.Popen([str(browser), *flags], stdin=subprocess.DEVNULL,
+            process = subprocess.Popen([str(browser), *flags], env=child_env, stdin=subprocess.DEVNULL,
                                        stdout=log, stderr=log, start_new_session=True)
         record["browser_pid"] = process.pid
         save()
@@ -311,6 +402,10 @@ def main():
                 process.wait()
             record["browser_exit_code"] = process.returncode
             record["termination_scope"] = "owned_process_group"
+        if xvfb_process is not None:
+            stop_xvfb(xvfb_process)
+            if xvfb_process.stderr is not None:
+                xvfb_process.stderr.close()
         try:
             shutil.rmtree(profile)
         except OSError as error:

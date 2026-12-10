@@ -88,7 +88,9 @@ class Headless(unittest.TestCase):
     def test_launch_handoff_and_signal_cleanup(self):
         extension = copy_extension()
         self.addCleanup(shutil.rmtree, extension)
-        launcher, record = self.launch(extension)
+        launcher, record = self.launch(extension, "--headless")
+        self.assertEqual(record["mode"], "headless")
+        self.assertIn("--headless=new", record["flags"])
         self.assertGreater(record["port"], 0)
         env = {**os.environ, "DEBUG_CHROMIUM_SESSION": SESSION}
         env.pop("DEBUG_CHROMIUM_PORT_FILE", None)
@@ -156,7 +158,7 @@ class Headless(unittest.TestCase):
         env = self.root / "provider.env"
         env.write_text(f"OPENAI_BASE_URL={provider.url}\nOPENAI_MODEL=test-model\nOPENAI_API_KEY={KEY}\n")
         env.chmod(0o600)
-        _, record = self.launch(extension, "--provider", "openai", "--provider-env", str(env),
+        _, record = self.launch(extension, "--headless", "--provider", "openai", "--provider-env", str(env),
                                 "--microsoft-fallback")
         self.assertEqual(record["provider"], {
             "kind": "openai", "origins": ["http://127.0.0.1/*", "https://edge.microsoft.com/*"],
@@ -195,7 +197,7 @@ class Headless(unittest.TestCase):
     def test_background_returns_once_ready_and_refuses_a_used_output(self):
         extension = copy_extension()
         self.addCleanup(shutil.rmtree, extension)
-        started = subprocess.run(self.command(find_browser(), extension, "--background"), cwd=REPO,
+        started = subprocess.run(self.command(find_browser(), extension, "--headless", "--background"), cwd=REPO,
                                  capture_output=True, text=True, timeout=60)
         self.assertEqual(started.returncode, 0, started.stderr)
         record = json.loads(started.stdout)
@@ -215,7 +217,8 @@ class Headless(unittest.TestCase):
         env.write_text("OPENAI_BASE_URL=http://example.com/v1\nOPENAI_MODEL=m\nOPENAI_API_KEY=k\n")
         for extra, message in [(["--provider", "openai"], "--provider-env"),
                                (["--provider", "openai", "--provider-env", str(env)], "OPENAI_BASE_URL"),
-                               (["--microsoft-fallback"], "--provider openai")]:
+                               (["--microsoft-fallback"], "--provider openai"),
+                               (["--headed", "--headless"], "not allowed with argument")]:
             with self.subTest(extra=extra):
                 result = subprocess.run(self.command(sys.executable, extension, *extra),
                                         cwd=REPO, capture_output=True, text=True, timeout=15)
@@ -235,6 +238,89 @@ class Headless(unittest.TestCase):
             launcher.terminate()
             launcher.wait(timeout=15)
 
+    def test_default_mode_is_headed_and_mode_flags_control_headless_flag(self):
+        browser = self.root / "browser"
+        browser.write_text('#!/bin/sh\nif [ "$1" = "--version" ]; then\n'
+                           '  echo "Chromium 153.0.8010.12"\n  exit 0\nfi\nexit 1\n')
+        browser.chmod(0o700)
+        extension = self.root / "extension"
+        extension.mkdir()
+        (extension / "manifest.json").write_text('{"name":"Subline"}')
+        env = {**os.environ, "DISPLAY": ":99"}
+        for name, extra, expected_mode, expect_flag in [
+            ("default", [], "headed", False),
+            ("headed", ["--headed"], "headed", False),
+            ("headless", ["--headless"], "headless", True),
+        ]:
+            with self.subTest(name=name):
+                output = self.root / f"mode-{name}"
+                result = subprocess.run(
+                    [sys.executable, str(LAUNCH), "--browser", str(browser),
+                     "--extension", str(extension), "--output", str(output), *extra],
+                    cwd=REPO, env=env, capture_output=True, text=True, timeout=15,
+                )
+                self.assertEqual(result.returncode, 1, result.stderr)
+                record = json.loads((output / "session.json").read_text())
+                self.assertEqual(record["mode"], expected_mode)
+                if expect_flag:
+                    self.assertIn("--headless=new", record["flags"])
+                else:
+                    self.assertNotIn("--headless=new", record["flags"])
+
+    def test_linux_headed_without_display_uses_and_cleans_up_xvfb(self):
+        xvfb_stopped = self.root / "xvfb-stopped"
+        seen_display = self.root / "seen-display"
+        fake_bin = self.root / "bin"
+        fake_bin.mkdir()
+        fake_xvfb = fake_bin / "Xvfb"
+        fake_xvfb.write_text(
+            f"#!{sys.executable}\nimport os, signal, sys, time\nfrom pathlib import Path\n"
+            f"signal.signal(signal.SIGTERM, lambda *_: (Path({str(xvfb_stopped)!r}).touch(), os._exit(0)))\n"
+            "fd = int(sys.argv[sys.argv.index('-displayfd') + 1])\n"
+            "os.write(fd, b'77\\n')\n"
+            "time.sleep(30)\n"
+        )
+        fake_xvfb.chmod(0o700)
+        browser = self.root / "browser"
+        browser.write_text(
+            f"#!{sys.executable}\nimport os, sys\nfrom pathlib import Path\n"
+            "if '--version' in sys.argv:\n print('Chromium 153.0.8010.12'); sys.exit(0)\n"
+            f"Path({str(seen_display)!r}).write_text(os.environ.get('DISPLAY', ''))\n"
+            "sys.exit(1)\n"
+        )
+        browser.chmod(0o700)
+        extension = self.root / "extension"
+        extension.mkdir()
+        (extension / "manifest.json").write_text('{"name":"Subline"}')
+        runner = (
+            "import platform, runpy, sys\n"
+            "platform.system = lambda: 'Linux'\n"
+            f"sys.argv = [{str(LAUNCH)!r}, '--browser', {str(browser)!r}, "
+            f"'--extension', {str(extension)!r}, '--output', {str(self.output)!r}]\n"
+            f"runpy.run_path({str(LAUNCH)!r}, run_name='__main__')\n"
+        )
+        env = {k: v for k, v in os.environ.items() if k not in {"DISPLAY", "WAYLAND_DISPLAY"}}
+        # Missing Xvfb fails cleanly before creating output.
+        missing = subprocess.run([sys.executable, "-c", runner], cwd=REPO,
+                                 env={**env, "PATH": ""}, capture_output=True, text=True, timeout=15)
+        self.assertEqual(missing.returncode, 2, missing.stderr)
+        self.assertIn("Xvfb", missing.stderr)
+        self.assertFalse(self.output.exists())
+        # With Xvfb on PATH, launcher passes DISPLAY to Chromium and terminates Xvfb on cleanup.
+        present = subprocess.run([sys.executable, "-c", runner], cwd=REPO,
+                                 env={**env, "PATH": f"{fake_bin}:{env.get('PATH', '')}"},
+                                 capture_output=True, text=True, timeout=15)
+        self.assertEqual(present.returncode, 1, present.stderr)
+        self.assertEqual(seen_display.read_text(), ":77")
+        record = json.loads((self.output / "session.json").read_text())
+        self.assertEqual(record["mode"], "headed")
+        self.assertEqual(record["display"], ":77")
+        self.assertIsInstance(record["xvfb_pid"], int)
+        deadline = time.monotonic() + 3
+        while not xvfb_stopped.exists() and time.monotonic() < deadline:
+            time.sleep(0.01)
+        self.assertTrue(xvfb_stopped.exists(), "Xvfb did not receive SIGTERM")
+
     def test_failed_browser_leaves_evidence_without_a_profile(self):
         browser = self.root / "browser"
         browser.write_text('#!/bin/sh\nif [ "$1" = "--version" ]; then\n'
@@ -243,7 +329,7 @@ class Headless(unittest.TestCase):
         extension = self.root / "extension"
         extension.mkdir()
         (extension / "manifest.json").write_text('{"name":"Subline"}')
-        result = subprocess.run(self.command(browser, extension), cwd=REPO,
+        result = subprocess.run(self.command(browser, extension, "--headless"), cwd=REPO,
                                 capture_output=True, text=True, timeout=15)
         self.assertEqual(result.returncode, 1, result.stderr)
         record = json.loads((self.output / "session.json").read_text())
@@ -275,7 +361,7 @@ class Headless(unittest.TestCase):
         extension = self.root / "extension"
         extension.mkdir()
         (extension / "manifest.json").write_text('{"name":"Subline"}')
-        result = subprocess.run(self.command(browser, extension), cwd=REPO,
+        result = subprocess.run(self.command(browser, extension, "--headless"), cwd=REPO,
                                 capture_output=True, text=True, timeout=15)
         self.assertEqual(result.returncode, 1, result.stderr)
         deadline = time.monotonic() + 3

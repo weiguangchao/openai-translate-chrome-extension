@@ -124,10 +124,17 @@ def configure_browser(args):
                 if not isinstance(record[field], int) or record[field] <= 0 or not pid_alive(record[field]):
                     raise ValueError(f"{field} is not running")
             profile = Path(record["profile"])
-            if not profile.is_dir() or profile.parent != file.parent or not {
-                "--headless=new", f"--user-data-dir={profile}",
-            }.issubset(record["flags"]):
-                raise ValueError("launch session has no isolated headless profile")
+            mode = record.get("mode")
+            if mode is not None and mode not in {"headed", "headless"}:
+                raise ValueError("launch session has an unknown browser mode")
+            if (
+                not profile.is_dir()
+                or profile.parent != file.parent
+                or f"--user-data-dir={profile}" not in record["flags"]
+                or (mode == "headless" and "--headless=new" not in record["flags"])
+                or (mode == "headed" and "--headless=new" in record["flags"])
+            ):
+                raise ValueError("launch session has no isolated Chromium profile")
             EXPECTED_ENDPOINT = read_endpoint()
             if EXPECTED_ENDPOINT != (record["port"], record["endpoint_path"]):
                 raise ValueError("endpoint does not match the launch record")

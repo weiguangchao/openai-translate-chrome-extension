@@ -240,6 +240,9 @@ class BrowserSelection(unittest.TestCase):
             {"endpoint_path": "/devtools/browser/other"},
             {"profile": str(self.root / "absent")},
             {"flags": []},
+            {"mode": "invalid"},
+            {"mode": "headed", "flags": ["--headless=new", f"--user-data-dir={self.profile}"]},
+            {"mode": "headless", "flags": [f"--user-data-dir={self.profile}"]},
         ]
         for changes in cases:
             with self.subTest(changes=changes):
@@ -247,6 +250,19 @@ class BrowserSelection(unittest.TestCase):
                 result = self.cli("start", "--launch-session", self.session)
                 self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
                 self.assert_no_connection()
+
+    def test_headed_launch_session_is_accepted_by_configure_browser(self):
+        headed = {
+            **self.record,
+            "mode": "headed",
+            "flags": [f"--user-data-dir={self.profile}"],
+        }
+        self.session.write_text(json.dumps(headed))
+        args = Mock(launch_session=str(self.session), existing_browser=None, command="open")
+        with patch.dict(os.environ, {}, clear=False):
+            live.configure_browser(args)
+            self.assertEqual(live.EXPECTED_ENDPOINT, (self.port, "/devtools/browser/owned"))
+            self.assertNotIn("DEBUG_CHROMIUM_EXISTING_BROWSER", os.environ)
 
     def test_wrong_holder_endpoint_cannot_receive_page_commands(self):
         self.session.write_text(json.dumps(self.record))
