@@ -9,8 +9,23 @@ const ALPHA_COLORS = [
   ['#E9E4FF', '#FFE4EF'],
 ];
 
+export const ALPHA_UI_LOGO = 'logo-ui-alpha.svg';
+
 export function toAlphaSvg(svg) {
   return ALPHA_COLORS.reduce((text, [from, to]) => text.replaceAll(from, to), svg);
+}
+
+export function toAlphaIndexHtml(html) {
+  const iconTag = '<link rel="icon" type="image/svg+xml" href="./logo-ui.svg" />';
+  const themeTag = '<meta name="theme-color" content="#6554d9" />';
+  if (!html.includes(iconTag)) throw new Error(`Expected ${iconTag} in built index.html.`);
+  if (!html.includes(themeTag)) throw new Error(`Expected ${themeTag} in built index.html.`);
+  return html
+    .replace(iconTag, `<link rel="icon" type="image/svg+xml" href="./${ALPHA_UI_LOGO}" />`)
+    .replace(
+      themeTag,
+      `<meta name="theme-color" content="${toAlphaSvg('#6554D9').toLowerCase()}" />`,
+    );
 }
 
 export async function renderIcons(targetDir = 'public', transform = (svg) => svg) {

@@ -1,7 +1,7 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { build } from 'esbuild';
 import { build as buildPages } from 'vite';
-import { renderIcons, toAlphaSvg } from './build-icons.mjs';
+import { ALPHA_UI_LOGO, renderIcons, toAlphaIndexHtml, toAlphaSvg } from './build-icons.mjs';
 
 const builtAt = new Date();
 const buildDate = [
@@ -58,6 +58,8 @@ if (alpha) {
   await writeFile('dist/manifest.json', `${JSON.stringify(manifest, null, 2)}\n`);
   await writeFile('dist/logo.svg', toAlphaSvg(await readFile('public/logo.svg', 'utf8')));
   await renderIcons('dist', toAlphaSvg);
+  await writeFile(`dist/${ALPHA_UI_LOGO}`, await readFile('dist/logo-ui.svg', 'utf8'));
+  await writeFile('dist/index.html', toAlphaIndexHtml(await readFile('dist/index.html', 'utf8')));
 }
 
 console.log(`Chrome extension (${alpha ? LOCAL_NAME : 'store'}) built in dist/`);
