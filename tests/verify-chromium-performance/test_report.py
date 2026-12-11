@@ -26,7 +26,7 @@ class Output:
             {'identity': {'plan': plan, 'builds': [{'name': b} for b in builds]}}))
 
     def run(self, case, build='current', attempt=1, trips=(), invalid=False, ready=12.0, loading=10.0,
-            failed_trip=None, phase_overrides=None):
+            failed_trip=None, phase_overrides=None, phase_files=None):
         folder = self.root / 'runs' / case['name'] / build / str(attempt)
         folder.mkdir(parents=True)
         rate = case['rate']
@@ -42,6 +42,10 @@ class Output:
         run = {'case': case, 'build': {'name': build}, 'durations': {'opening': 45, 'landing': 45, 'playing': 180},
                'thresholds': {}, 'traces': traces, 'seek': {'seeks': 1}, 'seekTarget': 300.0, 'reloadVerified': True}
         (folder / 'run.json').write_text(json.dumps(run))
+        if phase_files is not None:
+            for phase, content in phase_files.items():
+                (folder / f'{phase}.json').write_text(json.dumps(content))
+            return folder
         batches = [{'result': 'ok', 'roundTrip': trip} for trip in trips]
         if failed_trip is not None:
             batches.append({'result': 'error', 'roundTrip': failed_trip})
@@ -97,13 +101,13 @@ class Table(unittest.TestCase):
         output.run(cases[0], trips=[1.0, 2.0, 3.0, 4.0, 5.0], failed_trip=99.0)
         output.run(cases[1], trips=[6.0, 7.0, 8.0, 9.0, 10.0])
         _, row = self.rows(report.report(self.root))
-        self.assertTrue(row.endswith('| 9.00 | 10 |'), row)
+        self.assertIn('| 9.00 | 10 |', row)
 
     def test_no_successes_is_unavailable_not_zero(self):
         cases = [case('y1', 'https://www.youtube.com/watch?v=a', 1)]
         Output(self.root, cases).run(cases[0], trips=[], failed_trip=3.0)
         _, row = self.rows(report.report(self.root))
-        self.assertTrue(row.endswith(f'| {report.UNAVAILABLE} | 0 |'), row)
+        self.assertIn(f'| {report.UNAVAILABLE} | 0 |', row)
 
     def test_invalid_attempts_are_excluded_and_named(self):
         cases = [case('y1', 'https://www.youtube.com/watch?v=a', 1)]
@@ -112,7 +116,7 @@ class Table(unittest.TestCase):
         output.run(cases[0], attempt=2, trips=[1.0])
         text = report.report(self.root)
         _, row = self.rows(text)
-        self.assertTrue(row.endswith('| 1.00 | 1 |'), row)
+        self.assertIn('| 1.00 | 1 |', row)
         self.assertIn('y1 attempt 1 excluded: playing: rateMismatch', text)
 
     def test_write_saves_the_table_next_to_the_results(self):
@@ -132,6 +136,83 @@ class Table(unittest.TestCase):
         self.assertTrue(header.startswith('| 平台 | 构建 | 有效组数 |'))
         self.assertEqual([row.split(' | ')[:2] for row in rows],
                          [['| YouTube', 'base'], ['| X', 'base'], ['| YouTube', 'next'], ['| X', 'next']])
+
+    def test_openai_shares_pool_and_deduplicate_across_all_three_phases(self):
+        cases = [case('y1', 'https://www.youtube.com/watch?v=a', 1), case('y2', 'https://www.youtube.com/watch?v=b', 2)]
+        output = Output(self.root, cases)
+        output.run(cases[0], phase_files={
+            'opening': {
+                'batches': [
+                    {'id': 1, 'queued': 100, 'provider': 'microsoft', 'sent': True, 'result': 'ok', 'roundTrip': 0.5},
+                    {'id': 2, 'queued': 200, 'provider': 'openai', 'sent': False, 'result': None, 'roundTrip': None},
+                    {'id': 3, 'queued': 300, 'provider': 'microsoft', 'sent': False, 'result': 'aborted', 'roundTrip': None},
+                ],
+                'sentences': [
+                    {'cue': 1, 'lag': 0.2, 'provider': 'microsoft', 'text': 'One'},
+                ],
+            },
+            'landing': {
+                'batches': [
+                    {'id': 2, 'queued': 200, 'provider': 'openai', 'sent': True, 'result': 'timeout', 'roundTrip': 10.0},
+                    {'id': 4, 'queued': 400, 'provider': 'openai', 'sent': True, 'result': None, 'roundTrip': None},
+                ],
+                'sentences': [
+                    {'cue': 10, 'lag': None, 'text': 'Boundary upgrades'},
+                    {'cue': 11, 'lag': 0.0, 'provider': 'microsoft', 'text': 'Boundary already ready'},
+                ],
+            },
+            'playing': {
+                'batches': [
+                    {'id': 4, 'queued': 400, 'provider': 'openai', 'sent': True, 'result': 'ok', 'roundTrip': 2.0},
+                ],
+                'sentences': [
+                    {'cue': 10, 'lag': 1.1, 'provider': 'openai', 'text': 'Boundary upgrades'},
+                    {'cue': 11, 'lag': 0.0, 'provider': 'microsoft', 'text': 'Boundary already ready'},
+                    {'cue': 12, 'lag': None, 'text': 'Missed caption'},
+                ],
+            },
+        })
+        output.run(cases[1], phase_files={
+            'opening': {
+                'batches': [{'id': 1, 'queued': 10, 'provider': 'openai', 'sent': True, 'result': 'ok', 'roundTrip': 1.0}],
+                'sentences': [{'lag': 0.0, 'provider': 'openai', 'text': 'Live', 'first': 10.0, 'last': 12.0, 'firstStamp': 1000, 'lastStamp': 3000}],
+            },
+            'landing': {
+                'batches': [],
+                'sentences': [{'lag': None, 'text': 'Border', 'first': 343.0, 'last': 344.9, 'firstStamp': 50000, 'lastStamp': 51900}],
+            },
+            'playing': {
+                'batches': [{'id': 2, 'queued': 20, 'provider': 'openai', 'sent': True, 'result': 'ok', 'roundTrip': 3.0}],
+                'sentences': [
+                    {'lag': 0.5, 'provider': 'openai', 'text': 'Border', 'first': 345.1, 'last': 347.0, 'firstStamp': 52100, 'lastStamp': 54000},
+                    {'lag': 0.0, 'provider': 'openai', 'text': 'Border', 'first': 400.0, 'last': 402.0, 'firstStamp': 107000, 'lastStamp': 109000},
+                ],
+            },
+        })
+        _, row = self.rows(report.report(self.root))
+        # Requests: y1 has 2 openai / 3 sent (ids 1, 2, 4; id 3 unsent); y2 has 2 openai / 2 sent -> 4/5 = 80.00%
+        # Captions: y1 has 1 openai / 4 unique (cues 1, 10, 11, 12); y2 has 3 openai / 3 unique -> 4/7 = 57.14%
+        self.assertTrue(row.endswith('| 80.00% (4/5) | 57.14% (4/7) |'), row)
+
+    def test_pure_microsoft_run_shows_zero_percent_and_old_artifacts_stay_unavailable(self):
+        cases = [case('y1', 'https://www.youtube.com/watch?v=a', 1)]
+        output = Output(self.root, cases, builds=('old', 'ms'))
+        output.run(cases[0], build='old', phase_files={
+            'opening': {'batches': [{'id': 1, 'wait': 0.1, 'result': 'ok', 'roundTrip': 0.5}], 'sentences': [{'lag': 0.0, 'text': 'Hi'}]},
+            'landing': {'batches': [], 'sentences': []},
+            'playing': {'batches': [{'id': 2, 'wait': 0.1, 'result': 'ok', 'roundTrip': 0.8}], 'sentences': []},
+        })
+        output.run(cases[0], build='ms', phase_files={
+            'opening': {'batches': [{'id': 1, 'queued': 10, 'provider': 'microsoft', 'sent': True, 'result': 'ok', 'roundTrip': 0.4}],
+                        'sentences': [{'cue': 1, 'lag': 0.0, 'provider': 'microsoft', 'text': 'Hi'}]},
+            'landing': {'batches': [], 'sentences': []},
+            'playing': {'batches': [{'id': 2, 'queued': 20, 'provider': 'microsoft', 'sent': True, 'result': 'ok', 'roundTrip': 0.6}],
+                        'sentences': [{'cue': 2, 'lag': 0.0, 'provider': 'microsoft', 'text': 'Bye'}]},
+        })
+        text = report.report(self.root)
+        _, old_row, ms_row = self.rows(text)
+        self.assertTrue(old_row.endswith(f'| {report.UNAVAILABLE} | {report.UNAVAILABLE} |'), old_row)
+        self.assertTrue(ms_row.endswith('| 0.00% (0/2) | 0.00% (0/2) |'), ms_row)
 
 
 if __name__ == '__main__':

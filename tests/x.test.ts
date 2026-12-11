@@ -194,28 +194,30 @@ beforeEach(async () => {
             ),
           };
         }
-        if (message.type === 'translate' && message.text !== undefined)
+        if (message.type === 'translate' && message.text !== undefined) {
+          const translation = await (message.cacheOnly
+            ? queue.lookup(
+                {
+                  ...settings,
+                  captionLanguage: message.captionLanguage!,
+                  pageTitle: message.pageTitle!,
+                },
+                message.text,
+              )
+            : queue.request(
+                'x',
+                {
+                  ...settings,
+                  captionLanguage: message.captionLanguage!,
+                  pageTitle: message.pageTitle!,
+                },
+                message.text,
+              ));
           return {
             ok: true,
-            data: await (message.cacheOnly
-              ? queue.lookup(
-                  {
-                    ...settings,
-                    captionLanguage: message.captionLanguage!,
-                    pageTitle: message.pageTitle!,
-                  },
-                  message.text,
-                )
-              : queue.request(
-                  'x',
-                  {
-                    ...settings,
-                    captionLanguage: message.captionLanguage!,
-                    pageTitle: message.pageTitle!,
-                  },
-                  message.text,
-                )),
+            data: translation === null ? null : { translation, provider: settings.provider },
           };
+        }
         return { ok: true };
       },
     },

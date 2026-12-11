@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { CaptionController } from '../src/core/controller';
 import type { CaptionSource, Platform } from '../src/core/platform';
+import type { TranslatedCaption } from '../src/shared/caption-translation';
 import type { Reply } from '../src/shared/messages';
 import type { TranslateFailure } from '../src/shared/provider-error';
 import { publicSettings } from '../src/shared/settings';
@@ -9,11 +10,19 @@ import { consentedSettings } from './fixtures/settings';
 let controller: CaptionController | undefined;
 let source: CaptionSource;
 let platform: Platform;
+const translated = (translation: string): TranslatedCaption => ({
+  translation,
+  provider: 'openai',
+});
 const sendMessage = vi.fn(
-  (message: { type: string; text?: string; pageTitle?: string }): Promise<Reply<string | null>> =>
+  (message: {
+    type: string;
+    text?: string;
+    pageTitle?: string;
+  }): Promise<Reply<TranslatedCaption | null>> =>
     Promise.resolve({
       ok: true,
-      data: message.type === 'translate' ? `译文 ${message.text}` : null,
+      data: message.type === 'translate' ? translated(`译文 ${message.text}`) : null,
     }),
 );
 
@@ -22,7 +31,7 @@ beforeEach(() => {
   sendMessage.mockReset().mockImplementation((message) =>
     Promise.resolve({
       ok: true,
-      data: message.type === 'translate' ? `译文 ${message.text}` : null,
+      data: message.type === 'translate' ? translated(`译文 ${message.text}`) : null,
     }),
   );
   vi.stubGlobal('chrome', { runtime: { id: 'extension-id', sendMessage } });
@@ -135,7 +144,7 @@ it('replaces a live translation when its language changes but its text stays the
   );
   await vi.advanceTimersByTimeAsync(450);
   expect(lines()).toEqual(['Same text', '译文 Same text']);
-  sendMessage.mockImplementation(async () => ({ ok: true, data: '日语译文' }));
+  sendMessage.mockImplementation(async () => ({ ok: true, data: translated('日语译文') }));
   source = { ...source, language: 'ja' };
   await vi.advanceTimersByTimeAsync(450);
   expect(lines()).toEqual(['Same text', '日语译文']);
@@ -154,7 +163,7 @@ it('replaces the visible caption when only the page title changes', async () => 
     if (message.type !== 'translate') return { ok: true, data: null };
     if (message.pageTitle === 'Old title')
       return { ok: false, failure: { kind: 'error', message: 'Subtitles have changed.' } };
-    return { ok: true, data: `译文 ${message.pageTitle}` };
+    return { ok: true, data: translated(`译文 ${message.pageTitle}`) };
   });
   controller = new CaptionController(
     () => platform,
@@ -258,7 +267,7 @@ it('shows no source while the caption source is still being checked', async () =
 
 it('updates styles in place while a translation is pending and shows its original result', async () => {
   const settings = { ...consentedSettings, apiKey: 'key', model: 'model' };
-  let finish!: (value: Reply<string | null>) => void;
+  let finish!: (value: Reply<TranslatedCaption | null>) => void;
   sendMessage.mockImplementationOnce(() => Promise.resolve({ ok: true, data: null }));
   sendMessage.mockImplementationOnce(
     () =>
@@ -290,7 +299,7 @@ it('updates styles in place while a translation is pending and shows its origina
   expect(host?.shadowRoot?.querySelector<HTMLElement>('.original')?.style.fontSize).toBe(
     'clamp(14px, 5.625cqw, 36px)',
   );
-  finish({ ok: true, data: '等待后的译文' });
+  finish({ ok: true, data: translated('等待后的译文') });
   await vi.advanceTimersByTimeAsync(0);
   expect(lines()).toEqual(['Still waiting.', '等待后的译文']);
 });
@@ -319,7 +328,7 @@ it('discards a late cached response after translation or source identity changes
     controller?.destroy();
     sendMessage.mockClear();
     const settings = { ...consentedSettings, apiKey: 'key', model: 'model' };
-    const replies: ((value: Reply<string | null>) => void)[] = [];
+    const replies: ((value: Reply<TranslatedCaption | null>) => void)[] = [];
     sendMessage.mockImplementation((message) =>
       message.type === 'translate'
         ? new Promise((resolve) => {
@@ -348,10 +357,10 @@ it('discards a late cached response after translation or source identity changes
       publicSettings(settings, change === 'translation' ? 'new-version' : 'old-version'),
     );
     await vi.advanceTimersByTimeAsync(0);
-    replies[1]({ ok: true, data: '新的译文' });
+    replies[1]({ ok: true, data: translated('新的译文') });
     await vi.advanceTimersByTimeAsync(0);
     expect(lines()).toEqual(['Same source.', '新的译文']);
-    replies[0]({ ok: true, data: '旧的译文' });
+    replies[0]({ ok: true, data: translated('旧的译文') });
     await vi.advanceTimersByTimeAsync(0);
     expect(lines()).toEqual(['Same source.', '新的译文']);
     expect(sendMessage.mock.calls.filter(([message]) => message.type === 'translate')).toHaveLength(
@@ -361,7 +370,7 @@ it('discards a late cached response after translation or source identity changes
 });
 
 it('retries a paused cache lookup invalidated by a later seek event', async () => {
-  const replies: ((value: Reply<string | null>) => void)[] = [];
+  const replies: ((value: Reply<TranslatedCaption | null>) => void)[] = [];
   sendMessage.mockImplementation((message) =>
     message.type === 'translate'
       ? new Promise((resolve) => {
@@ -387,10 +396,10 @@ it('retries a paused cache lookup invalidated by a later seek event', async () =
   video.dispatchEvent(new Event('seeked'));
   await vi.advanceTimersByTimeAsync(0);
   expect(replies).toHaveLength(2);
-  replies[0]({ ok: true, data: '旧查询' });
+  replies[0]({ ok: true, data: translated('旧查询') });
   await vi.advanceTimersByTimeAsync(0);
   expect(lines()).toEqual([null, null]);
-  replies[1]({ ok: true, data: '缓存译文' });
+  replies[1]({ ok: true, data: translated('缓存译文') });
   await vi.advanceTimersByTimeAsync(0);
   expect(lines()).toEqual(['Cached source.', '缓存译文']);
   expect(sendMessage.mock.calls.filter(([m]) => m.type === 'translate').map(([m]) => m)).toEqual([
@@ -412,12 +421,12 @@ it('retries a paused cache lookup invalidated by a later seek event', async () =
 });
 
 it('keeps a displayed translation when playback resumes through a rebuffer seek', async () => {
-  let translated = false;
+  let responded = false;
   sendMessage.mockImplementation((message: { type: string; text?: string; pageTitle?: string }) => {
     if (message.type !== 'translate') return Promise.resolve({ ok: true, data: null });
-    if (!translated) {
-      translated = true;
-      return Promise.resolve({ ok: true, data: `译文 ${message.text}` });
+    if (!responded) {
+      responded = true;
+      return Promise.resolve({ ok: true, data: translated(`译文 ${message.text}`) });
     }
     return new Promise(() => {});
   });
@@ -481,6 +490,7 @@ it('reports what the viewer sees only while the page asks for a trace', async ()
       paused: false,
       seeking: false,
       state: 'ready',
+      provider: 'openai',
       text: 'Timed cue.',
       language: 'en',
       targetLanguage: 'zh-CN',
@@ -495,7 +505,10 @@ it('reports what the viewer sees only while the page asks for a trace', async ()
 
 it('treats a translation that reads like the loading placeholder as a translation', async () => {
   sendMessage.mockImplementation((message) =>
-    Promise.resolve({ ok: true, data: message.type === 'translate' ? 'Translating' : null }),
+    Promise.resolve({
+      ok: true,
+      data: message.type === 'translate' ? translated('Translating') : null,
+    }),
   );
   document.documentElement.setAttribute('data-subline-trace', 'run');
   source = {

@@ -127,7 +127,7 @@ export class RecoveryPorts {
         captionLanguage: record.request.captionLanguage,
         pageTitle: record.request.pageTitle,
       };
-      const translation = await this.queue.recover(
+      const translated = await this.queue.recover(
         record.child,
         settings,
         record.request.text,
@@ -148,8 +148,12 @@ export class RecoveryPorts {
         },
         () => this.valid(record),
       );
-      if (translation !== null && this.valid(record))
-        this.post(record, { type: 'translation', translation });
+      if (translated !== null && this.valid(record))
+        this.post(record, {
+          type: 'translation',
+          translation: translated.translation,
+          provider: translated.provider,
+        });
     } catch {
       this.post(record, { type: 'ended' });
     } finally {

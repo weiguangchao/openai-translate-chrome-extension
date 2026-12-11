@@ -1,3 +1,4 @@
+import type { ProviderKind } from '../shared/settings';
 import {
   TRACE_ATTRIBUTE,
   TRACE_REFRESH_ATTRIBUTE,
@@ -26,7 +27,12 @@ export class TraceReporter {
     private extensionId: () => string,
   ) {}
 
-  note(video: HTMLVideoElement, caption: TraceCaption | null, state: ViewState): void {
+  note(
+    video: HTMLVideoElement,
+    caption: TraceCaption | null,
+    state: ViewState,
+    provider: ProviderKind | null = null,
+  ): void {
     const run = document.documentElement.getAttribute(TRACE_ATTRIBUTE);
     if (!run) {
       this.last = '';
@@ -41,6 +47,7 @@ export class TraceReporter {
       root.getAttribute(TRACE_REFRESH_ATTRIBUTE),
       caption,
       state,
+      provider,
       video.paused,
       video.seeking,
     ]);
@@ -55,6 +62,7 @@ export class TraceReporter {
       paused: video.paused,
       seeking: video.seeking,
       state,
+      ...(provider && { provider }),
       ...(caption && { ...caption, text: caption.text.slice(0, TRACE_TEXT_LIMIT) }),
     });
   }

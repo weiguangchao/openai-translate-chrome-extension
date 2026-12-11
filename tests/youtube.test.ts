@@ -69,9 +69,11 @@ function setup() {
       rate?: number;
       cues?: { text: string; start: number; end: number }[];
       cacheOnly?: boolean;
-    }): Promise<{ ok: boolean; data?: string | null }> =>
+    }): Promise<{ ok: boolean; data?: { translation: string; provider: 'openai' } | null }> =>
       Promise.resolve(
-        message.type === 'translate' ? { ok: true, data: `译文：${message.text}` } : { ok: true },
+        message.type === 'translate'
+          ? { ok: true, data: { translation: `译文：${message.text}`, provider: 'openai' } }
+          : { ok: true },
       ),
   );
   vi.stubGlobal('chrome', { runtime: { id: 'extension-id', sendMessage } });

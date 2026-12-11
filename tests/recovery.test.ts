@@ -106,7 +106,11 @@ it('waits for a late sync reply, then sends the current caption without another 
   expect(received).toContainEqual({ type: 'sent' });
   answer(0);
   await flush();
-  expect(received).toContainEqual({ type: 'translation', translation: '微软 Current' });
+  expect(received).toContainEqual({
+    type: 'translation',
+    translation: '微软 Current',
+    provider: 'microsoft',
+  });
   expect(pending).toHaveLength(1);
 });
 
@@ -178,7 +182,7 @@ it('rechecks the primary cache even when a shared job already has a controller',
     () => {},
   );
   await flush();
-  await expect(result).resolves.toBe('Cached current');
+  await expect(result).resolves.toEqual({ translation: 'Cached current', provider: 'openai' });
   await vi.advanceTimersByTimeAsync(providerSendWindowMs);
   expect(pending.flatMap(({ texts }) => texts)).not.toContain('Current');
   queue.reset();
@@ -214,7 +218,7 @@ it('splits an unsent shared pack without sending or rejecting the paused neighbo
   expect(pending.flatMap(({ texts }) => texts)).not.toContain('Neighbor');
   answer(pending.length - 1);
   await flush();
-  await expect(current).resolves.toBe('微软 Current');
+  await expect(current).resolves.toEqual({ translation: '微软 Current', provider: 'microsoft' });
   expect(settled).toBe(false);
   queue.releaseRecovery('page#resume');
   queue.resume('other');
@@ -252,7 +256,10 @@ it('sends surviving shared jobs after another member of their unsent batch is pr
   expect(pending.at(-1)?.texts).toEqual(['Pruned', 'Survivor']);
   answer(pending.length - 1);
   await expect(ordinary).resolves.toBe('微软 Survivor');
-  await expect(recovered).resolves.toBe('微软 Survivor');
+  await expect(recovered).resolves.toEqual({
+    translation: '微软 Survivor',
+    provider: 'microsoft',
+  });
   queue.reset();
 });
 

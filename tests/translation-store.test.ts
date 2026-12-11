@@ -49,11 +49,13 @@ it('writes eight arrived translations together and publishes them only after sto
   expect(Object.keys(session.set.mock.calls[0][0])).toHaveLength(9);
   finish();
   await Promise.all(saves);
-  await expect(read).resolves.toEqual(['7']);
+  await expect(read).resolves.toEqual([{ translation: '7', primary: false }]);
   expect(completed).toBe(8);
   await store.save(entry('single'));
   expect(session.set).toHaveBeenCalledTimes(2);
-  await expect(new TranslationStore().get([{ key: 'single' }])).resolves.toEqual(['single']);
+  await expect(new TranslationStore().get([{ key: 'single' }])).resolves.toEqual([
+    { translation: 'single', primary: false },
+  ]);
 });
 
 it('keeps the last value and each provider capacity without resurrecting evicted batch members', async () => {
@@ -69,9 +71,9 @@ it('keeps the last value and each provider capacity without resurrecting evicted
   ]);
   await expect(store.get(['a', 'b', 'c', 'o'].map((key) => ({ key })))).resolves.toEqual([
     null,
-    'latest',
-    'c',
-    'openai',
+    { translation: 'latest', primary: false },
+    { translation: 'c', primary: false },
+    { translation: 'openai', primary: false },
   ]);
   expect(session.stored.get(order + 'microsoft')).toEqual(['c', 'b']);
   expect(session.stored.get(order + 'openai')).toEqual(['o']);
@@ -101,5 +103,25 @@ it('keeps saving and reading after a grouped write fails', async () => {
   const store = new TranslationStore();
   await Promise.all([store.save(entry('a')), store.save(entry('b'))]);
   await store.save(entry('c'));
-  await expect(store.get([{ key: 'c' }])).resolves.toEqual(['c']);
+  await expect(store.get([{ key: 'c' }])).resolves.toEqual([{ translation: 'c', primary: false }]);
+});
+
+it('distinguishes primary OpenAI cache hits from stored or preview fallback hits', async () => {
+  const session = sessionStorage();
+  vi.stubGlobal('chrome', { storage: { session } });
+  const store = new TranslationStore();
+  await Promise.all([
+    store.save(entry('openai-a', 'OpenAI A', 'openai', false)),
+    store.save(entry('ms-a', 'MS A', 'microsoft', true)),
+    store.save(entry('ms-b', 'MS B', 'microsoft', true)),
+  ]);
+  await expect(
+    store.get([
+      { key: 'ms-a', primary: 'openai-a' },
+      { key: 'ms-b', primary: 'openai-b' },
+    ]),
+  ).resolves.toEqual([
+    { translation: 'OpenAI A', primary: true },
+    { translation: 'MS B', primary: false },
+  ]);
 });
