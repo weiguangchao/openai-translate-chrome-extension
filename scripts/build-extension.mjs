@@ -1,7 +1,7 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { build } from 'esbuild';
 import { build as buildPages } from 'vite';
-import { ALPHA_UI_LOGO, renderIcons, toAlphaIndexHtml, toAlphaSvg } from './build-icons.mjs';
+import { ALPHA_UI_LOGO, iconSource, renderIcons, toAlphaIndexHtml } from './build-icons.mjs';
 
 const builtAt = new Date();
 const buildDate = [
@@ -19,8 +19,8 @@ await buildPages({
 const alphaLogo = {
   name: 'alpha-logo',
   setup(build) {
-    build.onLoad({ filter: /\.svg$/ }, async ({ path }) => ({
-      contents: toAlphaSvg(await readFile(path, 'utf8')),
+    build.onLoad({ filter: /[\\/]public[\\/]logo-ui\.svg$/ }, async () => ({
+      contents: await readFile(iconSource('alpha', 'ui'), 'utf8'),
       loader: 'text',
     }));
   },
@@ -56,8 +56,7 @@ if (alpha) {
   manifest.name = LOCAL_NAME;
   manifest.action.default_title = LOCAL_NAME;
   await writeFile('dist/manifest.json', `${JSON.stringify(manifest, null, 2)}\n`);
-  await writeFile('dist/logo.svg', toAlphaSvg(await readFile('public/logo.svg', 'utf8')));
-  await renderIcons('dist', toAlphaSvg);
+  await renderIcons('alpha', 'dist');
   await writeFile(`dist/${ALPHA_UI_LOGO}`, await readFile('dist/logo-ui.svg', 'utf8'));
   await writeFile('dist/index.html', toAlphaIndexHtml(await readFile('dist/index.html', 'utf8')));
 }

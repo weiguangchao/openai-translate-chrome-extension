@@ -3,21 +3,65 @@ import { mkdtemp, mkdir, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Resvg } from '@resvg/resvg-js';
-import { ALPHA_UI_LOGO, renderIcons, toAlphaIndexHtml, toAlphaSvg } from './build-icons.mjs';
+import {
+  ALPHA_UI_LOGO,
+  ICON_VARIANTS,
+  iconSource,
+  iconSourceNames,
+  renderIcons,
+  toAlphaIndexHtml,
+} from './build-icons.mjs';
 
 const output = await mkdtemp(join(tmpdir(), 'subline-icons-'));
 try {
   await mkdir(join(output, 'icons'));
-  await renderIcons(output);
+  const [store, ...others] = ICON_VARIANTS;
+  const storeNames = await iconSourceNames(store);
+  for (const variant of others) {
+    assert.deepEqual(
+      await iconSourceNames(variant),
+      storeNames,
+      `assets/icons/${variant} must hold the same SVG files as assets/icons/${store}`,
+    );
+  }
+  for (const variant of ICON_VARIANTS) await checkVariant(variant);
+  for (const mode of ['crispEdges', 'optimizeSpeed']) {
+    for (const transform of [
+      (svg) => svg.replace('<g ', `<g shape-rendering="${mode}" `),
+      (svg) => svg.replace('<g ', `<g style="shape-rendering:${mode}" `),
+      (svg) => svg.replace('</svg>', `<style>path{shape-rendering:${mode}}</style></svg>`),
+    ]) {
+      await assert.rejects(
+        renderIcons(store, output, transform),
+        /must use smooth curve rendering/,
+      );
+    }
+  }
+  const builtIndex = (await readFile('index.html', 'utf8')).replace(
+    'href="/logo-ui.svg"',
+    'href="./logo-ui.svg"',
+  );
+  const alphaIndex = toAlphaIndexHtml(builtIndex);
+  assert.ok(
+    alphaIndex.includes(`<link rel="icon" type="image/svg+xml" href="./${ALPHA_UI_LOGO}" />`),
+  );
+  assert.ok(alphaIndex.includes('<meta name="theme-color" content="#df528c" />'));
+  assert.ok(!alphaIndex.includes('href="./logo-ui.svg"'));
+} finally {
+  await rm(output, { recursive: true, force: true });
+}
+
+async function checkVariant(variant) {
+  await renderIcons(variant, output);
   for (const size of [16, 32, 48, 128]) {
     const png = await readFile(join(output, 'icons', `${size}.png`));
     assert.equal(png.readUInt32BE(16), size);
     assert.equal(png.readUInt32BE(20), size);
   }
-  const uiLogo = join(output, 'logo-ui.svg');
+  const uiLogo = iconSource(variant, 'ui');
   for (const sample of [
     {
-      source: 'assets/icons/16.svg',
+      source: iconSource(variant, '16'),
       size: 16,
       maxInk: 0,
       gaps: [
@@ -83,7 +127,7 @@ try {
       for (let y = top; y < bottom; y++) {
         assert.ok(
           pixels[(y * sample.size + x) * 4 + 3] <= sample.maxInk,
-          `${sample.size}px counters and gaps must stay open`,
+          `${variant} ${sample.size}px counters and gaps must stay open`,
         );
       }
     }
@@ -91,41 +135,12 @@ try {
       assert.equal(
         pixels[(y * sample.size + x) * 4 + 3],
         255,
-        `${sample.size}px letters and dot must have opaque cores`,
+        `${variant} ${sample.size}px letters and dot must have opaque cores`,
       );
     }
   }
-  for (const mode of ['crispEdges', 'optimizeSpeed']) {
-    for (const transform of [
-      (svg) => svg.replace('<g ', `<g shape-rendering="${mode}" `),
-      (svg) => svg.replace('<g ', `<g style="shape-rendering:${mode}" `),
-      (svg) => svg.replace('</svg>', `<style>path{shape-rendering:${mode}}</style></svg>`),
-    ]) {
-      await assert.rejects(renderIcons(output, transform), /must use smooth curve rendering/);
-    }
-  }
-  await renderIcons(output, toAlphaSvg);
-  const alphaLogo = await readFile(uiLogo, 'utf8');
-  for (const color of ['#9382ED', '#6554D9', '#5747C4', '#E9E4FF']) {
-    assert.ok(!alphaLogo.includes(color), `alpha UI logo must not keep store color ${color}`);
-  }
-  for (const color of ['#F285B2', '#DF528C', '#C83E77', '#FFE4EF']) {
-    assert.ok(alphaLogo.includes(color), `alpha UI logo must include alpha color ${color}`);
-  }
-  const builtIndex = (await readFile('index.html', 'utf8')).replace(
-    'href="/logo-ui.svg"',
-    'href="./logo-ui.svg"',
-  );
-  const alphaIndex = toAlphaIndexHtml(builtIndex);
-  assert.ok(
-    alphaIndex.includes(`<link rel="icon" type="image/svg+xml" href="./${ALPHA_UI_LOGO}" />`),
-  );
-  assert.ok(alphaIndex.includes('<meta name="theme-color" content="#df528c" />'));
-  assert.ok(!alphaIndex.includes('href="./logo-ui.svg"'));
-} finally {
-  await rm(output, { recursive: true, force: true });
 }
 
 console.log(
-  'Icon check passed: dimensions, readable gaps, opaque cores and smooth rendering modes.',
+  'Icon check passed: matching store and alpha sources, dimensions, readable gaps, opaque cores and smooth rendering modes.',
 );

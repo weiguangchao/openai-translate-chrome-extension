@@ -1,18 +1,20 @@
-import { readFile, writeFile } from 'node:fs/promises';
+import { readFile, readdir, writeFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import { Resvg } from '@resvg/resvg-js';
 
-const ALPHA_COLORS = [
-  ['#9382ED', '#F285B2'],
-  ['#6554D9', '#DF528C'],
-  ['#5747C4', '#C83E77'],
-  ['#E9E4FF', '#FFE4EF'],
-];
-
+export const ICON_VARIANTS = ['store', 'alpha'];
 export const ALPHA_UI_LOGO = 'logo-ui-alpha.svg';
+const ALPHA_THEME_COLOR = '#df528c';
 
-export function toAlphaSvg(svg) {
-  return ALPHA_COLORS.reduce((text, [from, to]) => text.replaceAll(from, to), svg);
+export function iconSource(variant, name) {
+  return `assets/icons/${variant}/${name}.svg`;
+}
+
+export async function iconSourceNames(variant) {
+  return (await readdir(`assets/icons/${variant}`))
+    .filter((file) => file.endsWith('.svg'))
+    .map((file) => file.slice(0, -4))
+    .sort();
 }
 
 export function toAlphaIndexHtml(html) {
@@ -22,32 +24,28 @@ export function toAlphaIndexHtml(html) {
   if (!html.includes(themeTag)) throw new Error(`Expected ${themeTag} in built index.html.`);
   return html
     .replace(iconTag, `<link rel="icon" type="image/svg+xml" href="./${ALPHA_UI_LOGO}" />`)
-    .replace(
-      themeTag,
-      `<meta name="theme-color" content="${toAlphaSvg('#6554D9').toLowerCase()}" />`,
-    );
+    .replace(themeTag, `<meta name="theme-color" content="${ALPHA_THEME_COLOR}" />`);
 }
 
-export async function renderIcons(targetDir = 'public', transform = (svg) => svg) {
+export async function renderIcons(
+  variant = 'store',
+  targetDir = 'public',
+  transform = (svg) => svg,
+) {
   const manifest = JSON.parse(await readFile('public/manifest.json', 'utf8'));
-  const logo = await readFile('public/logo.svg', 'utf8');
   for (const [size, output] of Object.entries(manifest.icons)) {
-    const source = size === '128' ? logo : await readFile(`assets/icons/${size}.svg`, 'utf8');
-    const svg = transform(source);
+    const svg = transform(await readFile(iconSource(variant, size), 'utf8'));
     if (/crispEdges|optimizeSpeed/i.test(svg)) {
       throw new Error(`Icon ${size}px must use smooth curve rendering.`);
     }
     const png = new Resvg(svg, { fitTo: { mode: 'width', value: Number(size) } }).render().asPng();
     await writeFile(`${targetDir}/${output}`, png);
   }
-  const uiLogo = logo
-    .replace('id="letter-s"', 'id="letter-s" transform="translate(-10 0)"')
-    .replace('id="letter-b"', 'id="letter-b" transform="translate(10 0)"')
-    .replace('id="letter-dot"', 'id="letter-dot" transform="translate(10 0)"');
-  await writeFile(`${targetDir}/logo-ui.svg`, transform(uiLogo));
+  await writeFile(`${targetDir}/logo.svg`, await readFile(iconSource(variant, '128'), 'utf8'));
+  await writeFile(`${targetDir}/logo-ui.svg`, await readFile(iconSource(variant, 'ui'), 'utf8'));
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   await renderIcons();
-  console.log('Chrome icons rendered from their size-specific SVG sources.');
+  console.log('Chrome icons rendered from the store SVG sources.');
 }
