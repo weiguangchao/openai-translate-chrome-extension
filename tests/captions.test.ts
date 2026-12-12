@@ -3,11 +3,13 @@ import { CaptionController } from '../src/core/controller';
 import { createTestPlatform } from './fixtures/platform';
 import { DEFAULT_SETTINGS, publicSettings } from '../src/shared/settings';
 import { consentedSettings } from './fixtures/settings';
+import { required } from './fixtures/assert';
 
 let controller: CaptionController | undefined;
 const settings = () =>
   publicSettings({ ...structuredClone(consentedSettings), apiKey: 'secret', model: 'test' });
-const captionLayer = () => document.querySelector<HTMLElement>('[data-caption-layer]')!;
+const captionLayer = () =>
+  required(document.querySelector<HTMLElement>('[data-caption-layer]'), '[data-caption-layer]');
 beforeEach(() => {
   vi.useFakeTimers();
   vi.spyOn(window, 'postMessage').mockImplementation(() => {});
@@ -61,7 +63,7 @@ it('shows the current translation, ignores a late reply, clears a missing cue an
       .querySelector('[data-subline-overlay]')
       ?.shadowRoot?.querySelector<HTMLElement>('.original')?.hidden,
   ).toBe(true);
-  document.getElementById('cue')!.textContent = 'Second cue';
+  required(document.getElementById('cue'), '#cue').textContent = 'Second cue';
   await vi.advanceTimersByTimeAsync(450);
   replies[0]({ ok: true, data: { translation: '过时译文', provider: 'openai' } });
   await vi.advanceTimersByTimeAsync(1);
@@ -80,7 +82,7 @@ it('shows the current translation, ignores a late reply, clears a missing cue an
       .querySelector('[data-subline-overlay]')
       ?.shadowRoot?.querySelector<HTMLElement>('.stack')?.style.bottom,
   ).toBe('9%');
-  document.getElementById('cue')!.textContent = '';
+  required(document.getElementById('cue'), '#cue').textContent = '';
   await vi.advanceTimersByTimeAsync(150);
   expect(translationNode()?.hidden).toBe(true);
   controller.update({ ...settings(), enabled: false });
@@ -103,7 +105,7 @@ function stackNode() {
 }
 async function playCaptions(html: string) {
   document.body.innerHTML = html;
-  const video = document.querySelector('video')!;
+  const video = required(document.querySelector('video'), 'video');
   Object.defineProperty(video, 'textTracks', {
     configurable: true,
     value: [{ mode: 'showing', kind: 'subtitles', language: 'en', cues: null, activeCues: [] }],
@@ -123,10 +125,11 @@ it('follows a replaced source captions while keeping plugin placement and restor
   await playCaptions(
     '<div id="player" data-player><video></video><div id="overlay" data-caption-layer style="color:red;font-size:40px;background:blue">First cue</div></div>',
   );
-  const player = document.getElementById('player')!;
-  const overlay = document.getElementById('overlay')!;
+  const player = required(document.getElementById('player'), '#player');
+  const overlay = required(document.getElementById('overlay'), '#overlay');
   const originalStyle = overlay.style.cssText;
-  const replacement = overlay.cloneNode() as HTMLElement;
+  const replacement = overlay.cloneNode();
+  if (!(replacement instanceof HTMLElement)) throw new Error('Expected cloned HTMLElement');
   replacement.textContent = 'Second cue';
   overlay.replaceWith(replacement);
   stubBox(player, box(0, 900, 1600));
@@ -143,7 +146,7 @@ it('follows a replaced source captions while keeping plugin placement and restor
   replacement.style.display = '';
   await vi.advanceTimersByTimeAsync(450);
   expect(stackNode()?.querySelector<HTMLElement>('.original')?.hidden).toBe(false);
-  controller!.update({ ...settings(), enabled: false });
+  required(controller, 'controller').update({ ...settings(), enabled: false });
   expect(replacement.hasAttribute('data-subline-caption')).toBe(false);
   expect(getComputedStyle(replacement).opacity).not.toBe('0');
   expect(replacement.style.cssText).toBe(originalStyle);
@@ -179,20 +182,20 @@ it('restores website captions and stops the old controller when messaging fails 
       return Promise.reject(error);
     });
     vi.stubGlobal('chrome', { runtime: { id: 'extension-id', sendMessage } });
-    document.getElementById('cue')!.textContent = 'First cue';
+    required(document.getElementById('cue'), '#cue').textContent = 'First cue';
     controller = new CaptionController(createTestPlatform, settings());
     await vi.advanceTimersByTimeAsync(450);
     expect(translationNode()?.textContent).toBe('第一句译文');
     const original = captionLayer();
     expect(getComputedStyle(original).opacity).toBe('0');
     invalidated = true;
-    document.getElementById('cue')!.textContent = 'Second cue';
+    required(document.getElementById('cue'), '#cue').textContent = 'Second cue';
     await vi.advanceTimersByTimeAsync(450);
     expect(document.querySelector('[data-subline-overlay]')).toBeNull();
     expect(original.textContent).toBe('Second cue');
     expect(getComputedStyle(original).opacity).not.toBe('0');
     await vi.advanceTimersByTimeAsync(3000);
-    document.querySelector('video')!.dispatchEvent(new Event('timeupdate'));
+    required(document.querySelector('video'), 'video').dispatchEvent(new Event('timeupdate'));
     controller.update(settings());
     expect(document.querySelector('[data-subline-overlay]')).toBeNull();
     expect(obsoleteRequests).toBe(1);
@@ -202,11 +205,15 @@ it('restores website captions and stops the old controller when messaging fails 
 });
 
 it('stops a cached caption when Chrome removes the runtime ID, even without another translation request', async () => {
-  const runtime = {
-    id: 'extension-id' as string | undefined,
-    sendMessage: vi
-      .fn()
-      .mockResolvedValue({ ok: true, data: { translation: '第一句译文', provider: 'openai' } }),
+  const runtime: {
+    id: string | undefined;
+    sendMessage: ReturnType<typeof vi.fn<(message: unknown) => Promise<unknown>>>;
+  } = {
+    id: 'extension-id',
+    sendMessage: vi.fn<(message: unknown) => Promise<unknown>>().mockResolvedValue({
+      ok: true,
+      data: { translation: '第一句译文', provider: 'openai' },
+    }),
   };
   vi.stubGlobal('chrome', { runtime });
   controller = new CaptionController(createTestPlatform, settings());
@@ -267,14 +274,14 @@ it('keeps the error on its caption without retrying it and translates the next c
     pageTitle: 'Fixture video',
     text: 'First cue',
   });
-  document.getElementById('cue')!.textContent = 'Second cue';
+  required(document.getElementById('cue'), '#cue').textContent = 'Second cue';
   await vi.advanceTimersByTimeAsync(450);
   expect(translationNode()?.textContent).toBe('第二句译文');
   expect(originalNode()?.textContent).toBe('Second cue');
 });
 
 it('finishes an in-flight translation while paused and does not start another until playback resumes', async () => {
-  const video = document.querySelector('video')!;
+  const video = required(document.querySelector('video'), 'video');
   const replies: ((value: unknown) => void)[] = [];
   const sendMessage = vi.fn((message: { type: string; cacheOnly?: boolean }) =>
     message.cacheOnly
@@ -338,7 +345,7 @@ it('finishes an in-flight translation while paused and does not start another un
 }, 15_000);
 
 it('serializes playback controls and synchronizes the latest intent after a delayed acknowledgement', async () => {
-  const video = document.querySelector('video')!;
+  const video = required(document.querySelector('video'), 'video');
   const controls: string[] = [];
   const replies: ((value: unknown) => void)[] = [];
   const sendMessage = vi.fn((message: { type: string }) => {

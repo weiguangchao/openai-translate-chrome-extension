@@ -332,8 +332,8 @@ export function Popup() {
           const existing = (await chrome.runtime.getContexts({})).find(
             (context) => context.tabId >= 0 && context.documentUrl?.split(/[?#]/, 1)[0] === base,
           );
-          if (existing) {
-            const url = new URL(existing.documentUrl!);
+          if (existing?.documentUrl) {
+            const url = new URL(existing.documentUrl);
             url.hash = page;
             await chrome.tabs.update(existing.tabId, { url: url.href, active: true });
             await chrome.windows.update(existing.windowId, { focused: true });

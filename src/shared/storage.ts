@@ -16,16 +16,28 @@ import type { Reply } from './messages';
 import { failureText } from './provider-error';
 
 export const isExtension = typeof chrome !== 'undefined' && Boolean(chrome.runtime?.id);
+async function readStorageValue(key: string): Promise<unknown> {
+  if (isExtension) {
+    const stored: Record<string, unknown> = await chrome.storage.local.get(key);
+    return stored[key];
+  }
+  const parsed: unknown = JSON.parse(localStorage.getItem(key) ?? 'null');
+  return parsed;
+}
+
 async function readSettings(): Promise<{ settings: Settings; plaintext: boolean }> {
   if (isExtension) {
-    const stored = (await chrome.storage.local.get(STORAGE_KEY))[STORAGE_KEY];
-    const plaintext = typeof stored?.apiKey === 'string' && Boolean(stored.apiKey);
-    const apiKey = plaintext ? stored.apiKey : await decryptApiKey(stored?.apiKey);
-    return { settings: normalizeSettings({ ...stored, apiKey }), plaintext };
+    const stored = await readStorageValue(STORAGE_KEY);
+    const rawKey =
+      stored && typeof stored === 'object' && 'apiKey' in stored ? stored.apiKey : undefined;
+    const plaintext = typeof rawKey === 'string' && Boolean(rawKey);
+    const apiKey = plaintext ? rawKey : await decryptApiKey(rawKey);
+    const merged = stored && typeof stored === 'object' ? { ...stored, apiKey } : { apiKey };
+    return { settings: normalizeSettings(merged), plaintext };
   }
   try {
     return {
-      settings: normalizeSettings(JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null')),
+      settings: normalizeSettings(await readStorageValue(STORAGE_KEY)),
       plaintext: false,
     };
   } catch {
@@ -33,25 +45,24 @@ async function readSettings(): Promise<{ settings: Settings; plaintext: boolean 
   }
 }
 export async function loadUiLanguage(): Promise<Settings['uiLanguage']> {
-  const stored = isExtension
-    ? (await chrome.storage.local.get(STORAGE_KEY))[STORAGE_KEY]
-    : JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null');
-  return normalizeSettings(stored).uiLanguage;
+  return normalizeSettings(await readStorageValue(STORAGE_KEY)).uiLanguage;
 }
 export async function loadSettings(): Promise<Settings> {
   const { settings, plaintext } = await readSettings();
   return plaintext ? saveSettings({}) : settings;
 }
 export async function saveSettings(patch: SettingsPatch): Promise<Settings> {
-  return navigator.locks.request(STORAGE_KEY, async () => {
+  let saved = structuredClone(DEFAULT_SETTINGS);
+  await navigator.locks.request(STORAGE_KEY, async () => {
     const { settings } = await readSettings();
     const next = applySettingsPatch(settings, patch);
     if (isExtension) {
       const apiKey = next.apiKey && (await encryptApiKey(next.apiKey));
       await chrome.storage.local.set({ [STORAGE_KEY]: { ...next, apiKey } });
     } else localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...next, apiKey: '' }));
-    return next;
+    saved = next;
   });
+  return saved;
 }
 
 type ModelProvider = Pick<Settings, 'baseUrl' | 'apiKey'>;
@@ -82,10 +93,7 @@ export async function loadCachedModels(settings: ModelProvider): Promise<string[
   if (!settings.apiKey.trim()) return [];
   try {
     const key = await modelCacheKey(settings);
-    const value = isExtension
-      ? (await chrome.storage.local.get(key))[key]
-      : JSON.parse(localStorage.getItem(key) ?? 'null');
-    return modelIds(value);
+    return modelIds(await readStorageValue(key));
   } catch {
     return [];
   }
@@ -145,7 +153,10 @@ export async function apiAction(
     return kind === 'models'
       ? fetchModels(settings)
       : translate(settings, 'The world is full of wonderful things.');
-  const response: Reply<string[] | string> | undefined = await chrome.runtime.sendMessage({
+  const response = await chrome.runtime.sendMessage<
+    { type: 'models' | 'test'; settings: Settings },
+    Reply<string[] | string> | undefined
+  >({
     type: kind,
     settings,
   });

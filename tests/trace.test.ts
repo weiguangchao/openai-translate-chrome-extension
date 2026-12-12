@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
+import { required } from './fixtures/assert';
 import { TraceReporter } from '../src/core/trace';
 import {
   readTraceRequest,
@@ -15,8 +16,15 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-const video = (currentTime: number, paused = false) =>
-  ({ currentTime, paused, seeking: false }) as HTMLVideoElement;
+const video = (currentTime: number, paused = false) => {
+  const element = document.createElement('video');
+  Object.defineProperties(element, {
+    currentTime: { value: currentTime, configurable: true },
+    paused: { value: paused, configurable: true },
+    seeking: { value: false, configurable: true },
+  });
+  return element;
+};
 
 it('stays silent until the page opts in, then reports changes and a heartbeat while playing', () => {
   vi.useFakeTimers();
@@ -101,7 +109,7 @@ it('keeps only the known fields of a trace event and rejects malformed ones', ()
 });
 
 it('reports the parsed caption language and translation target without admitting other settings', () => {
-  const send = vi.fn();
+  const send = vi.fn<(event: object) => void>();
   const reporter = new TraceReporter(send, () => 'subline-id');
   document.documentElement.setAttribute(TRACE_ATTRIBUTE, 'language-run');
   reporter.note(video(10), { text: 'Hello', language: 'en', targetLanguage: 'zh-CN' }, 'loading');
@@ -109,6 +117,7 @@ it('reports the parsed caption language and translation target without admitting
     expect.objectContaining({ language: 'en', targetLanguage: 'zh-CN' }),
   );
   const message = send.mock.calls.at(-1)?.[0];
+  expect(message).toBeDefined();
   expect(readTraceRequest({ ...message, apiKey: 'secret' })).toMatchObject({
     language: 'en',
     targetLanguage: 'zh-CN',
@@ -138,7 +147,7 @@ it('answers a fresh caption observation request while paused without changing it
 });
 
 it('records valid display providers and ignores invalid provider values', () => {
-  const send = vi.fn();
+  const send = vi.fn<(event: object) => void>();
   const reporter = new TraceReporter(send, () => 'subline-id');
   document.documentElement.setAttribute(TRACE_ATTRIBUTE, 'provider-run');
   const caption = { text: 'Hello', cue: 1, start: 10, end: 12, segment: 0 };
@@ -146,7 +155,7 @@ it('records valid display providers and ignores invalid provider values', () => 
   expect(send).toHaveBeenLastCalledWith(
     expect.objectContaining({ state: 'ready', provider: 'openai' }),
   );
-  const message = send.mock.calls.at(-1)?.[0];
+  const message = required(send.mock.calls.at(-1)?.[0], 'trace message');
   expect(readTraceRequest(message)).toMatchObject({ state: 'ready', provider: 'openai' });
   expect(readTraceRequest({ ...message, provider: 'microsoft' })).toMatchObject({
     provider: 'microsoft',

@@ -14,6 +14,18 @@ import { consentedSettings } from './fixtures/settings';
 import { portPair } from './fixtures/ports';
 import { RECOVERY_PORT } from '../src/shared/recovery';
 import { packedCues, providerReply, requestedTexts, translationReply } from './fixtures/provider';
+import { bodyText, fakeTab, parseJson, required } from './fixtures/assert';
+
+function translationRevisionOf(data: unknown): string {
+  if (
+    !data ||
+    typeof data !== 'object' ||
+    !('translationRevision' in data) ||
+    typeof data.translationRevision !== 'string'
+  )
+    throw new Error('Expected translationRevision');
+  return data.translationRevision;
+}
 import {
   providerSendWindowMs,
   translationBatchLimit,
@@ -30,7 +42,9 @@ afterEach(async () => {
 type Reply = { ok: boolean; data?: unknown; error?: string };
 
 it('answers cache-only lookups without starting model work and reuses background translations', async () => {
-  const fetch = vi.fn().mockResolvedValue(providerReply(['Hello'], () => '你好'));
+  const fetch = vi
+    .fn<(url: string, init?: RequestInit) => Promise<Response>>()
+    .mockResolvedValue(providerReply(['Hello'], () => '你好'));
   vi.stubGlobal('fetch', fetch);
   const send = await loadBackground({ ...consentedSettings, apiKey: 'key', model: 'model' });
   await expect(
@@ -82,7 +96,7 @@ it('keeps translations of identical text apart by caption language and page titl
   ]) {
     vi.resetModules();
     const fetch = vi
-      .fn()
+      .fn<(url: string, init?: RequestInit) => Promise<Response>>()
       .mockImplementationOnce(async () => providerReply(['Hello'], () => '第一译文'))
       .mockImplementationOnce(async () => providerReply(['Hello'], () => '第二译文'));
     vi.stubGlobal('fetch', fetch);
@@ -110,8 +124,25 @@ it('keeps translations of identical text apart by caption language and page titl
       data: { translation: '第一译文', provider: 'openai' },
     });
     expect(fetch).toHaveBeenCalledTimes(2);
-    const prompts = fetch.mock.calls.map(([, init]) => JSON.parse(init.body).messages[0].content);
-    expect(prompts).toEqual(titles.map((title) => expect.stringContaining(title)));
+    const prompts = fetch.mock.calls.map(([, init]) => {
+      const parsed = parseJson(bodyText(init));
+      if (
+        !parsed ||
+        typeof parsed !== 'object' ||
+        !('messages' in parsed) ||
+        !Array.isArray(parsed.messages)
+      )
+        return '';
+      const first: unknown = parsed.messages[0];
+      return first &&
+        typeof first === 'object' &&
+        'content' in first &&
+        typeof first.content === 'string'
+        ? first.content
+        : '';
+    });
+    expect(prompts).toHaveLength(titles.length);
+    for (const [index, title] of titles.entries()) expect(prompts[index]).toContain(title);
   }
 });
 
@@ -170,18 +201,20 @@ async function loadBackground(saved: Settings, session = new Map<string, unknown
   await (await import('../src/shared/storage')).saveSettings(saved);
   await import('../src/extension/background');
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
-  const sender = {
+  const sender: chrome.runtime.MessageSender = {
     id: 'extension-id',
     url: 'https://www.youtube.com/watch?v=example',
     frameId: 0,
-    tab: { id: 1 },
-  } as chrome.runtime.MessageSender;
+    tab: fakeTab({ id: 1 }),
+  };
   return (message: unknown, override: Partial<chrome.runtime.MessageSender> = {}) =>
     new Promise<Reply>((resolve) => listener(message, { ...sender, ...override }, resolve));
 }
 
 it('keeps credentials in the background and rejects content-script requests to use draft API settings', async () => {
-  const fetch = vi.fn().mockResolvedValue(providerReply(['Hello'], () => '你好'));
+  const fetch = vi
+    .fn<(url: string, init?: RequestInit) => Promise<Response>>()
+    .mockResolvedValue(providerReply(['Hello'], () => '你好'));
   vi.stubGlobal('fetch', fetch);
   const send = await loadBackground({
     ...structuredClone(consentedSettings),
@@ -208,7 +241,9 @@ it('keeps credentials in the background and rejects content-script requests to u
     }),
   ).resolves.toEqual({ ok: true, data: { translation: '你好', provider: 'openai' } });
   expect(fetch.mock.calls[0][0]).toBe('https://api.openai.com/v1/chat/completions');
-  expect(fetch.mock.calls[0][1].headers.Authorization).toBe('Bearer trusted-secret');
+  expect(new Headers(fetch.mock.calls[0][1]?.headers).get('Authorization')).toBe(
+    'Bearer trusted-secret',
+  );
 });
 
 it('sends no captions without consent to the OpenAI origin', async () => {
@@ -388,7 +423,7 @@ it('updates each setting scope with the correct in-flight lifetime', async () =>
     let signal!: AbortSignal;
     let finish!: (response: Response) => void;
     const fetch = vi.fn((_url: string, init: RequestInit) => {
-      signal = init.signal!;
+      signal = required(init.signal, 'fetch signal');
       return new Promise<Response>((resolve) => {
         finish = resolve;
       });
@@ -437,7 +472,7 @@ it('retains shared work when only one consuming platform is disabled', async () 
   let signal!: AbortSignal;
   let finish!: (response: Response) => void;
   const fetch = vi.fn((_url: string, init: RequestInit) => {
-    signal = init.signal!;
+    signal = required(init.signal, 'fetch signal');
     return new Promise<Response>((resolve) => {
       finish = resolve;
     });
@@ -453,7 +488,7 @@ it('retains shared work when only one consuming platform is disabled', async () 
   });
   const x = send(
     { type: 'translate', captionLanguage: 'en', pageTitle: 'Video title', text: 'Shared.' },
-    { url: 'https://x.com/example/status/episode', tab: { id: 2 } as chrome.tabs.Tab },
+    { url: 'https://x.com/example/status/episode', tab: fakeTab({ id: 2 }) },
   );
   await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1), wait);
   const { saveSettings } = await import('../src/shared/storage');
@@ -477,14 +512,15 @@ it('sends only an opaque translation revision, retaining it for style changes', 
   await saveSettings({ ...initial, subtitleGap: 16 });
   await vi.waitFor(() => expect(chrome.tabs.sendMessage).toHaveBeenCalledTimes(1), wait);
   const style = await send({ type: 'settings' });
+  const beforeRevision = translationRevisionOf(before.data);
   expect(style.data).toMatchObject({
-    translationRevision: (before.data as { translationRevision: string }).translationRevision,
+    translationRevision: beforeRevision,
   });
   await saveSettings({ ...initial, model: 'other-private-model' });
   await vi.waitFor(() => expect(chrome.tabs.sendMessage).toHaveBeenCalledTimes(2), wait);
   const provider = await send({ type: 'settings' });
   expect(provider.data).not.toMatchObject({
-    translationRevision: (before.data as { translationRevision: string }).translationRevision,
+    translationRevision: beforeRevision,
   });
   expect(JSON.stringify(provider)).not.toMatch(/secret-key|private-model|api\.openai/);
 });
@@ -517,7 +553,9 @@ it('prints a page trace event with its tab and only the known fields', async () 
 });
 
 it('keeps translations in session storage, without the API key, for a restarted worker', async () => {
-  const fetch = vi.fn().mockResolvedValue(providerReply(['Hello'], () => '你好'));
+  const fetch = vi
+    .fn<(url: string, init?: RequestInit) => Promise<Response>>()
+    .mockResolvedValue(providerReply(['Hello'], () => '你好'));
   vi.stubGlobal('fetch', fetch);
   const session = new Map<string, unknown>();
   const saved = { ...consentedSettings, apiKey: 'trusted-secret', model: 'model' };
@@ -531,8 +569,13 @@ it('keeps translations in session storage, without the API key, for a restarted 
   await vi.waitFor(() => expect([...session.values()]).toContain('你好'));
   expect(JSON.stringify([...session])).not.toContain('trusted-secret');
   const prefix = 'subline.translation.v3:';
-  const storedKey = [...session.keys()].find((key) => key.startsWith(prefix))!;
-  const identity = JSON.parse(storedKey.slice(prefix.length)) as unknown[];
+  const storedKey = required(
+    [...session.keys()].find((key) => key.startsWith(prefix)),
+    'stored translation key',
+  );
+  const parsedIdentity = parseJson(storedKey.slice(prefix.length));
+  if (!Array.isArray(parsedIdentity)) throw new Error('Expected identity array');
+  const identity: readonly unknown[] = parsedIdentity;
   const invalid = [
     { text: 'Blank.', value: ' ' },
     { text: 'Oversized.', value: '字'.repeat(5001) },
@@ -573,11 +616,18 @@ it('keeps translations in session storage, without the API key, for a restarted 
   expect(fetch).toHaveBeenCalledTimes(1);
 });
 
+function microsoftTexts(init: RequestInit): string[] {
+  const parsed = parseJson(bodyText(init));
+  return Array.isArray(parsed)
+    ? parsed.filter((item): item is string => typeof item === 'string')
+    : [];
+}
+
 function dualProvider() {
   const pending: { microsoft: boolean; texts: string[]; resolve: (value: Response) => void }[] = [];
   const fetch = vi.fn((url: string, init: RequestInit) => {
     const microsoft = url.startsWith(MICROSOFT_ORIGIN);
-    const texts = microsoft ? (JSON.parse(init.body as string) as string[]) : requestedTexts(init);
+    const texts = microsoft ? microsoftTexts(init) : requestedTexts(init);
     return new Promise<Response>((resolve) => pending.push({ microsoft, texts, resolve }));
   });
   vi.stubGlobal('fetch', fetch);
@@ -651,7 +701,7 @@ it('recovers the stopped current caption while its old cacheOnly or active reque
       original = result;
     });
     const state = await send({ type: 'settings' });
-    const revision = (state.data as { translationRevision: string }).translationRevision;
+    const revision = translationRevisionOf(state.data);
     const pair = portPair(
       RECOVERY_PORT +
         JSON.stringify({
@@ -666,13 +716,14 @@ it('recovers the stopped current caption while its old cacheOnly or active reque
         id: 'extension-id',
         url: 'https://www.youtube.com/watch?v=example',
         frameId: 0,
-        tab: { id: 1 } as chrome.tabs.Tab,
+        tab: fakeTab({ id: 1 }),
       },
     );
     const received: unknown[] = [];
-    pair.client.onMessage.addListener((message) => {
+    pair.client.onMessage.addListener((message: unknown) => {
       received.push(message);
-      if (message.type === 'sync') pair.client.postMessage({ type: 'sync-state', paused: false });
+      if (message && typeof message === 'object' && 'type' in message && message.type === 'sync')
+        pair.client.postMessage({ type: 'sync-state', paused: false });
     });
     vi.mocked(chrome.runtime.onConnect.addListener).mock.calls[0][0](pair.server);
     await vi.waitFor(() => expect(sent(true)).toContain('Current'), wait);
@@ -776,9 +827,7 @@ it('stops Microsoft during sliding-window playback once OpenAI catches up and st
     const openaiDone = new Set<string>();
     const fetch = vi.fn((url: string, init: RequestInit) => {
       const microsoft = url.startsWith(MICROSOFT_ORIGIN);
-      const texts = microsoft
-        ? (JSON.parse(init.body as string) as string[])
-        : requestedTexts(init);
+      const texts = microsoft ? microsoftTexts(init) : requestedTexts(init);
       if (microsoft) {
         microsoftRequests++;
         if (phase === 'steady') steadyMicrosoftRequests++;
@@ -822,19 +871,19 @@ it('stops Microsoft during sliding-window playback once OpenAI catches up and st
       await vi.advanceTimersByTimeAsync(stepWallMs);
       if (rate === 2 && !reusedPreviewText && openaiDone.size >= 15) {
         const previewEntry = [...session.entries()].find(
-          ([key, value]) =>
-            key.startsWith('subline.translation.preview:') &&
-            typeof value === 'string' &&
-            value.startsWith('微软 '),
+          (entry): entry is [string, string] =>
+            entry[0].startsWith('subline.translation.preview:') &&
+            typeof entry[1] === 'string' &&
+            entry[1].startsWith('微软 '),
         );
         if (previewEntry) {
-          const text = (previewEntry[1] as string).slice('微软 '.length);
+          const text = previewEntry[1].slice('微软 '.length);
           if (!openaiDone.has(text)) {
             reusedPreviewText = text;
             expect([...session.values()]).not.toContain('微软 Rate 2 Cue 3.');
             const beforeReuseMicrosoft = microsoftRequests;
             const state = await send({ type: 'settings' });
-            const revision = (state.data as { translationRevision: string }).translationRevision;
+            const revision = translationRevisionOf(state.data);
             const pair = portPair(
               RECOVERY_PORT +
                 JSON.stringify({
@@ -849,13 +898,18 @@ it('stops Microsoft during sliding-window playback once OpenAI catches up and st
                 id: 'extension-id',
                 url: 'https://www.youtube.com/watch?v=example',
                 frameId: 0,
-                tab: { id: 1 } as chrome.tabs.Tab,
+                tab: fakeTab({ id: 1 }),
               },
             );
             const received: unknown[] = [];
-            pair.client.onMessage.addListener((message) => {
+            pair.client.onMessage.addListener((message: unknown) => {
               received.push(message);
-              if (message.type === 'sync')
+              if (
+                message &&
+                typeof message === 'object' &&
+                'type' in message &&
+                message.type === 'sync'
+              )
                 pair.client.postMessage({ type: 'sync-state', paused: false });
             });
             vi.mocked(chrome.runtime.onConnect.addListener).mock.calls[0][0](pair.server);
@@ -965,7 +1019,7 @@ it('keeps Microsoft active across silent intros, OpenAI failures, and partial po
     'fetch',
     vi.fn((url: string, init: RequestInit) => {
       if (url.startsWith(MICROSOFT_ORIGIN)) {
-        const texts = JSON.parse(init.body as string) as string[];
+        const texts = microsoftTexts(init);
         microsoftSent.push(texts);
         return Promise.resolve(
           Response.json(
@@ -1016,8 +1070,14 @@ it('keeps Microsoft active across silent intros, OpenAI failures, and partial po
   });
   await vi.waitFor(() => expect(pendingOpenAI).toHaveLength(5), wait);
   await vi.waitFor(() => expect(microsoftSent.flat()).toContain('P0'), wait);
-  const imminentOpenAI = pendingOpenAI.find((item) => item.texts.includes('P-now'))!;
-  const restOpenAI = pendingOpenAI.find((item) => item.texts.includes('P0'))!;
+  const imminentOpenAI = required(
+    pendingOpenAI.find((item) => item.texts.includes('P-now')),
+    'imminent OpenAI batch',
+  );
+  const restOpenAI = required(
+    pendingOpenAI.find((item) => item.texts.includes('P0')),
+    'remaining OpenAI batch',
+  );
   imminentOpenAI.resolve(providerReply(imminentOpenAI.texts, (text) => `OpenAI ${text}`));
   await vi.advanceTimersByTimeAsync(0);
   const nextWhilePartial = send({
@@ -1031,7 +1091,10 @@ it('keeps Microsoft active across silent intros, OpenAI failures, and partial po
   await vi.advanceTimersByTimeAsync(providerSendWindowMs);
   await vi.waitFor(() => expect(microsoftSent.flat()).toContain('Q0'), wait);
   restOpenAI.resolve(providerReply(restOpenAI.texts, (text) => `OpenAI ${text}`));
-  const extraOpenAI = pendingOpenAI.find((item) => item.texts.includes('Q0'))!;
+  const extraOpenAI = required(
+    pendingOpenAI.find((item) => item.texts.includes('Q0')),
+    'extra OpenAI batch',
+  );
   extraOpenAI.resolve(providerReply(extraOpenAI.texts, (text) => `OpenAI ${text}`));
   await Promise.all([postSeek, nextWhilePartial]);
   const microsoftBeforeAfterPostSeek = microsoftSent.length;
@@ -1040,7 +1103,10 @@ it('keeps Microsoft active across silent intros, OpenAI failures, and partial po
     () => expect(pendingOpenAI.some((item) => item.texts.includes('Z0'))).toBe(true),
     wait,
   );
-  const steadyOpenAI = pendingOpenAI.find((item) => item.texts.includes('Z0'))!;
+  const steadyOpenAI = required(
+    pendingOpenAI.find((item) => item.texts.includes('Z0')),
+    'steady OpenAI batch',
+  );
   steadyOpenAI.resolve(providerReply(steadyOpenAI.texts, (text) => `OpenAI ${text}`));
   await steadyAfterPostSeek;
   expect(microsoftSent).toHaveLength(microsoftBeforeAfterPostSeek);
@@ -1183,9 +1249,12 @@ it('reuses a Microsoft fallback from session storage only within the current win
   const again = send(window(0, batch('A')));
   await vi.advanceTimersByTimeAsync(providerSendWindowMs);
   expect(sent(true)).toEqual(batch('A'));
-  const previewKey = [...session.keys()].find(
-    (key) => key.startsWith('subline.translation.preview:') && session.get(key) === '微软 A0',
-  )!;
+  const previewKey = required(
+    [...session.keys()].find(
+      (key) => key.startsWith('subline.translation.preview:') && session.get(key) === '微软 A0',
+    ),
+    'preview key',
+  );
   session.set(previewKey, '会话中的临时译文');
   await expect(
     send({ type: 'translate', captionLanguage: 'en', pageTitle: 'Video title', text: 'A0' }),
@@ -1264,7 +1333,7 @@ it('keeps Microsoft enabled after an abandoned OpenAI or Microsoft cache lookup 
     await opening;
     queue.hold('tab', 0);
 
-    const read = session.get.getMockImplementation()!;
+    const read = required(session.get.getMockImplementation(), 'session.get implementation');
     let resume!: () => void;
     const blocked = new Promise<void>((resolve) => {
       resume = resolve;
@@ -1346,7 +1415,7 @@ it('keeps Microsoft enabled when a visible result finishes during a prefetch loo
   const shown = queue.request('tab', settings, 'Visible');
   await vi.advanceTimersByTimeAsync(0);
 
-  const read = session.get.getMockImplementation()!;
+  const read = required(session.get.getMockImplementation(), 'session.get implementation');
   let resume!: () => void;
   const blocked = new Promise<void>((resolve) => {
     resume = resolve;

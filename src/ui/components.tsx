@@ -174,7 +174,8 @@ function PreviewDialog({ children, onClose }: { children: ReactNode; onClose: ()
     onClose();
   }
   useEffect(() => {
-    const dialog = ref.current!;
+    const dialog = ref.current;
+    if (!dialog) return;
     dialog.showModal();
     return () => dialog.close();
   }, []);

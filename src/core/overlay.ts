@@ -43,6 +43,10 @@ function lineContent(line: TranslationLine): { text: string; status: Status } {
       return { text: failureText({ kind: 'unsupported-language' }), status: 'error' };
     case 'repeated':
       return { text: '', status: null };
+    default: {
+      const _exhaustive: never = line;
+      return _exhaustive;
+    }
   }
 }
 

@@ -19,7 +19,7 @@ export class ExtensionConnection {
     try {
       const response = await Promise.resolve().then(() => {
         if (!this.active) throw new Error('Extension context invalidated.');
-        return chrome.runtime.sendMessage(message);
+        return chrome.runtime.sendMessage<ContentRequest, Reply<T> | undefined>(message);
       });
       if (!this.active) throw new Error('Extension context invalidated.');
       return response;

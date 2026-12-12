@@ -8,6 +8,7 @@ import { createXPlatform } from '../src/platforms/x/platform';
 import { publicSettings } from '../src/shared/settings';
 import { consentedSettings } from './fixtures/settings';
 import { providerReply, requestedTexts } from './fixtures/provider';
+import { required } from './fixtures/assert';
 
 const media = 'https://video.twimg.com/amplify_video/100';
 const settings = { ...consentedSettings, apiKey: 'test', model: 'model' };
@@ -67,7 +68,7 @@ function addPlayer(id: string, rect: Rect, paused: boolean, tracks = [track(id, 
   player.dataset.testid = 'videoPlayer';
   player.innerHTML = '<div data-testid="videoComponent"><div><video></video></div></div>';
   document.body.append(player);
-  const video = player.querySelector('video')!;
+  const video = required(player.querySelector('video'), 'video');
   Object.defineProperties(video, {
     readyState: { value: 1 },
     paused: { value: paused, configurable: true },
@@ -75,15 +76,14 @@ function addPlayer(id: string, rect: Rect, paused: boolean, tracks = [track(id, 
     currentSrc: { value: `blob:https://x.com/${id}`, configurable: true },
   });
   const box = { left: 0, right: 640, ...rect };
-  video.getBoundingClientRect = () =>
-    ({ ...box, x: box.left, y: box.top, width: 640, height: box.bottom - box.top }) as DOMRect;
+  video.getBoundingClientRect = () => new DOMRect(box.left, box.top, 640, box.bottom - box.top);
   const hls: Hls = {
     url: `${media}/${id}/pl/master.m3u8?tag=14`,
     media: video,
     subtitleTracks: tracks,
     subtitleTrack: 0,
   };
-  Object.assign(video.parentElement!, {
+  Object.assign(required(video.parentElement, 'video parent'), {
     __reactFiber$test: {
       return: { return: { memoizedProps: { value: { playerApi: { video: { hlsJs: hls } } } } } },
     },
@@ -123,8 +123,8 @@ beforeEach(async () => {
   requested.length = 0;
   history.replaceState(null, '', '/NASA/status/1');
   document.body.innerHTML = '';
-  vi.spyOn(window, 'postMessage').mockImplementation((data) => {
-    const copy = structuredClone(data);
+  vi.spyOn(window, 'postMessage').mockImplementation((data: unknown) => {
+    const copy: unknown = structuredClone(data);
     queueMicrotask(() =>
       window.dispatchEvent(
         new MessageEvent('message', { source: window, origin: location.origin, data: copy }),
@@ -140,7 +140,7 @@ beforeEach(async () => {
       const file = path.match(/\/(\w+)\/([\w-]+)\/(\d)-segment\.vtt$/);
       if (file) return new Response(vtt(Number(file[3]), file[2] === 'EN' ? 'Cue' : '字幕'));
       const texts = requestedTexts(init);
-      requested.push({ at: 0, texts, signal: init.signal! });
+      requested.push({ at: 0, texts, signal: required(init.signal, 'fetch signal') });
       return new Promise<Response>((resolve, reject) => {
         const timer = setTimeout(
           () => resolve(providerReply(texts, (text) => `译文 ${text}`)),
@@ -185,8 +185,8 @@ beforeEach(async () => {
               'x',
               {
                 ...settings,
-                captionLanguage: message.captionLanguage!,
-                pageTitle: message.pageTitle!,
+                captionLanguage: required(message.captionLanguage, 'captionLanguage'),
+                pageTitle: required(message.pageTitle, 'pageTitle'),
               },
               message.cues,
               message.time ?? 0,
@@ -199,8 +199,8 @@ beforeEach(async () => {
             ? queue.lookup(
                 {
                   ...settings,
-                  captionLanguage: message.captionLanguage!,
-                  pageTitle: message.pageTitle!,
+                  captionLanguage: required(message.captionLanguage, 'captionLanguage'),
+                  pageTitle: required(message.pageTitle, 'pageTitle'),
                 },
                 message.text,
               )
@@ -208,8 +208,8 @@ beforeEach(async () => {
                 'x',
                 {
                   ...settings,
-                  captionLanguage: message.captionLanguage!,
-                  pageTitle: message.pageTitle!,
+                  captionLanguage: required(message.captionLanguage, 'captionLanguage'),
+                  pageTitle: required(message.pageTitle, 'pageTitle'),
                 },
                 message.text,
               ));
@@ -260,6 +260,33 @@ it('prefetches from the selected HLS subtitle playlist before any cue is shown',
   expect(requested.some((request) => request.texts.includes('Cue 11'))).toBe(true);
 });
 
+it.each(['null', 'hole', 'inactive getter', 'parent getter'])(
+  'reads only the selected HLS track at its original index with a %s',
+  async (scenario) => {
+    const { hls, video } = addPlayer('a', { top: 0, bottom: 360 }, false, [
+      track('a', 'zh-Hans'),
+      track('a', 'EN'),
+      track('a', 'ja'),
+    ]);
+    hls.subtitleTrack = 1;
+    const unexpected = () => {
+      throw new Error('Unexpected property read');
+    };
+    if (scenario === 'null') Object.defineProperty(hls.subtitleTracks, '0', { value: null });
+    if (scenario === 'hole') Reflect.deleteProperty(hls.subtitleTracks, '0');
+    if (scenario === 'inactive getter')
+      Object.defineProperty(hls.subtitleTracks[0], 'url', { get: unexpected });
+    if (scenario === 'parent getter')
+      Object.defineProperty(required(video.parentElement, 'video parent'), 'unrelated', {
+        enumerable: true,
+        get: unexpected,
+      });
+    controller = new CaptionController(createXPlatform, publicSettings(settings));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(downloads(/\.m3u8/)).toEqual([`${media}/a/pl/s0/EN.m3u8`]);
+  },
+);
+
 function captionSource(kind: 'HLS' | 'native') {
   if (kind === 'HLS') {
     const { video, hls } = addPlayer('a', { top: 0, bottom: 360 }, false, [
@@ -277,7 +304,7 @@ function captionSource(kind: 'HLS' | 'native') {
     };
   }
   const { video } = addPlayer('a', { top: 0, bottom: 360 }, false);
-  Reflect.deleteProperty(video.parentElement!, '__reactFiber$test');
+  Reflect.deleteProperty(required(video.parentElement, 'video parent'), '__reactFiber$test');
   const tracks = [
     [
       { startTime: 3, endTime: 9, text: 'English caption.' },
@@ -427,7 +454,7 @@ it('aborts subtitle downloads when the video changes or the X toggle is turned o
   vi.stubGlobal(
     'fetch',
     vi.fn((_url: string, init: RequestInit) => {
-      signals.push(init.signal!);
+      signals.push(required(init.signal, 'fetch signal'));
       return new Promise<Response>((_resolve, reject) =>
         init.signal?.addEventListener('abort', () =>
           reject(new DOMException('Aborted', 'AbortError')),
@@ -490,7 +517,7 @@ it('uses the showing native track when the X player adapter is unavailable acros
     document.body.innerHTML = '';
     requested.length = 0;
     const { video } = addPlayer('a', { top: 0, bottom: 360 }, false);
-    Reflect.deleteProperty(video.parentElement!, '__reactFiber$test');
+    Reflect.deleteProperty(required(video.parentElement, 'video parent'), '__reactFiber$test');
     Object.defineProperty(video, 'textTracks', {
       value: [
         {
@@ -516,7 +543,7 @@ it('uses the showing native track when the X player adapter is unavailable acros
 
 it('prefetches loaded native X captions before they appear and after seeking without an HLS controller', async () => {
   const { video } = addPlayer('a', { top: 0, bottom: 360 }, false);
-  Reflect.deleteProperty(video.parentElement!, '__reactFiber$test');
+  Reflect.deleteProperty(required(video.parentElement, 'video parent'), '__reactFiber$test');
   Object.defineProperty(video, 'textTracks', {
     value: [
       {
@@ -552,7 +579,7 @@ it('prefetches loaded native X captions before they appear and after seeking wit
 
 it('keeps the previous native timeline active without live flicker while a sliding cue window re-segments', async () => {
   const { video } = addPlayer('a', { top: 0, bottom: 360 }, false);
-  Reflect.deleteProperty(video.parentElement!, '__reactFiber$test');
+  Reflect.deleteProperty(required(video.parentElement, 'video parent'), '__reactFiber$test');
   const track = {
     kind: 'subtitles',
     language: 'en',

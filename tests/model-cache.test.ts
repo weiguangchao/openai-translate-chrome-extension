@@ -9,9 +9,10 @@ afterEach(() => {
 
 async function cacheEnvironment(extension: boolean) {
   const stored = new Map<string, unknown>();
-  const get = vi.fn(async (key: string) => ({ [key]: stored.get(key) }));
-  const set = vi.fn(async (values: Record<string, unknown>) => {
-    for (const [key, value] of Object.entries(values)) stored.set(key, structuredClone(value));
+  const get = vi.fn(async (key: string): Promise<object> => ({ [key]: stored.get(key) }));
+  const set = vi.fn(async (values: object) => {
+    const entries: [string, unknown][] = Object.entries(values);
+    for (const [key, value] of entries) stored.set(key, structuredClone(value));
   });
   const setItem = vi.fn((key: string, value: string) => stored.set(key, value));
   vi.stubGlobal(

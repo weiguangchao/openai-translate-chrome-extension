@@ -52,7 +52,8 @@ export async function encryptApiKey(apiKey: string): Promise<EncryptedApiKey> {
 }
 
 export async function decryptApiKey(stored: unknown): Promise<string> {
-  const { iv, data } = (stored ?? {}) as Partial<EncryptedApiKey>;
+  if (!stored || typeof stored !== 'object' || !('iv' in stored) || !('data' in stored)) return '';
+  const { iv, data } = stored;
   if (typeof iv !== 'string' || typeof data !== 'string') return '';
   const key = await deviceKey();
   try {

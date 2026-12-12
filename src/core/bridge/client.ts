@@ -46,18 +46,24 @@ export class BridgeTimeline {
   }
 
   private receive = (event: MessageEvent) => {
-    const data = event.data;
+    const data: unknown = event.data;
     if (
       event.source !== window ||
       event.origin !== location.origin ||
-      data?.type !== this.messages.response ||
+      !data ||
+      typeof data !== 'object' ||
+      !('type' in data) ||
+      data.type !== this.messages.response ||
       !this.pendingId ||
+      !('requestId' in data) ||
       data.requestId !== this.pendingId ||
-      data.unchanged === true ||
+      ('unchanged' in data && data.unchanged === true) ||
+      !('revision' in data) ||
+      typeof data.revision !== 'number' ||
       !Number.isSafeInteger(data.revision)
     )
       return;
-    const state = readTimelineState(data.state);
+    const state = 'state' in data ? readTimelineState(data.state) : null;
     if (!state) return;
     this.state = state;
     this.revision = data.revision;

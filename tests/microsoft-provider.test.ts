@@ -36,7 +36,9 @@ afterEach(() => {
 it('translates captions in one unauthenticated POST, maps every language, and supports single-text translate', async () => {
   const texts = ['One.', 'Two.', 'Three.', 'Four.', 'Five.', 'Six.', 'Seven.', '2026'];
   const translations = ['一。', '二。', '三。', '四。', '五。', '六。', '七。', '2026'];
-  const fetch = vi.fn().mockResolvedValue(reply(translations));
+  const fetch = vi
+    .fn<(url: string, init?: RequestInit) => Promise<Response>>()
+    .mockResolvedValue(reply(translations));
   vi.stubGlobal('fetch', fetch);
   const published = vi.fn();
   await expect(
@@ -69,7 +71,9 @@ it('translates captions in one unauthenticated POST, maps every language, and su
     ['ja', 'ja'],
     ['ko', 'ko'],
   ] as const) {
-    const langFetch = vi.fn().mockResolvedValue(reply(['Translation'], code));
+    const langFetch = vi
+      .fn<(url: string, init?: RequestInit) => Promise<Response>>()
+      .mockResolvedValue(reply(['Translation'], code));
     vi.stubGlobal('fetch', langFetch);
     const pending = translateCaptionBatch(
       { ...settings, captionLanguage: language, targetLanguage: language },
@@ -120,7 +124,7 @@ it('fails malformed batches without publishing or retrying and reports HTTP erro
     .fn()
     .mockResolvedValue(new Response('private upstream details', { status: 429 }));
   vi.stubGlobal('fetch', failFetch);
-  const result = translateCaptionBatch(settings, ['One.']).catch((e) => e);
+  const result = translateCaptionBatch(settings, ['One.']).catch((e: unknown) => e);
   await vi.advanceTimersByTimeAsync(providerSendWindowMs);
   expect(await result).toMatchObject({ status: 429, message: 'Provider request failed' });
   expect(failFetch).toHaveBeenCalledTimes(1);

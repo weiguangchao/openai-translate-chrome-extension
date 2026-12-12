@@ -12,6 +12,7 @@ import {
   saveSettings,
 } from '../src/shared/storage';
 import { App } from '../src/ui/App';
+import { required, setInputValue } from './fixtures/assert';
 
 const environment = vi.hoisted(() => ({ extension: true }));
 vi.mock('../src/shared/storage', () => ({
@@ -51,7 +52,7 @@ beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   vi.stubGlobal('chrome', { runtime: { getManifest: () => ({ version: '0.1.2' }) } });
   document.body.innerHTML = '<div id="root"></div>';
-  root = createRoot(document.getElementById('root')!);
+  root = createRoot(required(document.getElementById('root'), '#root'));
 });
 
 afterEach(async () => {
@@ -64,9 +65,12 @@ afterEach(async () => {
 
 async function navigate(name: string) {
   await act(async () =>
-    [...document.querySelectorAll<HTMLButtonElement>('nav button')]
-      .find((button) => button.textContent === name)!
-      .click(),
+    required(
+      [...document.querySelectorAll<HTMLButtonElement>('nav button')].find(
+        (button) => button.textContent === name,
+      ),
+      `nav button ${name}`,
+    ).click(),
   );
 }
 
@@ -76,7 +80,9 @@ async function render(page = 'general') {
 }
 
 async function click(selector: string) {
-  await act(async () => document.querySelector<HTMLButtonElement>(selector)!.click());
+  await act(async () =>
+    required(document.querySelector<HTMLButtonElement>(selector), selector).click(),
+  );
 }
 
 async function advance(milliseconds: number) {
@@ -103,12 +109,17 @@ it('keeps edits made while saving as an unsaved draft', async () => {
     document.querySelector('[aria-label="Enable subtitles"]')?.getAttribute('aria-checked'),
   ).toBe('true');
   expect(document.querySelector('.save-button')?.textContent).toContain('Save changes');
-  expect(document.querySelector<HTMLButtonElement>('.save-button')!.disabled).toBe(false);
+  expect(
+    required(document.querySelector<HTMLButtonElement>('.save-button'), '.save-button').disabled,
+  ).toBe(false);
 });
 
 it('switches the interface language after saving the General setting', async () => {
   await render();
-  const select = document.querySelector<HTMLSelectElement>('#ui-language')!;
+  const select = required(
+    document.querySelector<HTMLSelectElement>('#ui-language'),
+    '#ui-language',
+  );
   expect([...select.options].map((option) => option.textContent)).toEqual([
     '简体中文',
     '繁體中文',
@@ -142,7 +153,7 @@ it('shows save feedback outside the scrolling page and dismisses it automaticall
   await click('[aria-label="Enable subtitles"]');
   await click('.save-button');
   expect(saveSettings).toHaveBeenCalledOnce();
-  const notice = document.querySelector('.settings-alert')!;
+  const notice = required(document.querySelector('.settings-alert'), '.settings-alert');
   expect(notice.getAttribute('role')).toBe('status');
   expect(notice.textContent).toContain('Settings saved');
   expect(document.querySelector('.alert-layer')?.parentElement).toBe(document.body);
@@ -157,7 +168,7 @@ it('shows save feedback outside the scrolling page and dismisses it automaticall
 
 it('discards edits across pages while keeping the persisted settings intact', async () => {
   await render();
-  document.querySelector<HTMLElement>('.workspace')!.scrollTo = vi.fn();
+  required(document.querySelector<HTMLElement>('.workspace'), '.workspace').scrollTo = vi.fn();
   await click('[aria-label="Enable subtitles"]');
   await click('input[name="settings-display-mode"][value="true"]');
   const navigate = async (name: string) => {
@@ -216,7 +227,10 @@ it('shows an actionable service shortcut with the correct setup state and links 
     window.history.replaceState(null, '', location.pathname);
     await act(async () => root.render(null));
     await render();
-    const shortcut = document.querySelector<HTMLButtonElement>('.service-shortcut')!;
+    const shortcut = required(
+      document.querySelector<HTMLButtonElement>('.service-shortcut'),
+      '.service-shortcut',
+    );
     expect(shortcut.classList.contains('needs-setup')).toBe(setup);
     expect(Boolean(shortcut.querySelector('.setup-badge'))).toBe(setup);
     expect(shortcut.textContent).toContain(
@@ -253,29 +267,24 @@ it('returns to an invalid Base URL when saving from any section and preserves th
     await act(async () => root.render(null));
     await render('service');
     await act(async () => {
-      const input = document.querySelector<HTMLInputElement>('#base-url')!;
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(
-        input,
-        'invalid-url',
-      );
+      const input = required(document.querySelector<HTMLInputElement>('#base-url'), '#base-url');
+      setInputValue(input, 'invalid-url');
       input.dispatchEvent(new Event('input', { bubbles: true }));
     });
     await navigate(section);
     await click('.save-button');
-    const input = document.querySelector<HTMLInputElement>('#base-url')!;
+    const input = required(document.querySelector<HTMLInputElement>('#base-url'), '#base-url');
     expect(document.querySelector('h1')?.textContent).toBe('Translation service');
     expect(input.value).toBe('invalid-url');
     expect(document.activeElement).toBe(input);
     expect(input.getAttribute('aria-invalid')).toBe('true');
-    expect(document.getElementById(input.getAttribute('aria-describedby')!)?.textContent).toContain(
-      'Enter a complete Base URL',
-    );
+    expect(
+      document.getElementById(required(input.getAttribute('aria-describedby'), 'aria-describedby'))
+        ?.textContent,
+    ).toContain('Enter a complete Base URL');
     expect(saveSettings).not.toHaveBeenCalled();
     await act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(
-        input,
-        'https://corrected.example/v1',
-      );
+      setInputValue(input, 'https://corrected.example/v1');
       input.dispatchEvent(new Event('input', { bubbles: true }));
     });
     expect(input.getAttribute('aria-invalid')).toBe('false');
@@ -291,9 +300,9 @@ it('does not reset scroll or focus after the hashchange caused by in-app validat
   await render();
   await click('[aria-label="Enable subtitles"]');
   const scroll = vi.fn();
-  document.querySelector<HTMLElement>('.workspace')!.scrollTo = scroll;
+  required(document.querySelector<HTMLElement>('.workspace'), '.workspace').scrollTo = scroll;
   await click('.save-button');
-  const input = document.querySelector<HTMLInputElement>('#base-url')!;
+  const input = required(document.querySelector<HTMLInputElement>('#base-url'), '#base-url');
   expect(document.activeElement).toBe(input);
   scroll.mockClear();
   await act(async () => window.dispatchEvent(new HashChangeEvent('hashchange')));
@@ -369,7 +378,8 @@ it('keeps a failed settings load visible and retries without presenting unsaved 
 
 it('records consent for the Provider host only when the viewer ticks it and asks again for a new host', async () => {
   await render('service');
-  const consent = () => document.querySelector<HTMLInputElement>('.consent-check input')!;
+  const consent = () =>
+    required(document.querySelector<HTMLInputElement>('.consent-check input'), '.consent-check');
   expect(consent().checked).toBe(false);
   expect(document.querySelector('.consent-check')?.textContent).toContain('api.openai.com');
   await navigate('General');
@@ -384,11 +394,8 @@ it('records consent for the Provider host only when the viewer ticks it and asks
   await click('.save-button');
   expect(stored.providerConsent).toBe('https://api.openai.com');
   await act(async () => {
-    const input = document.querySelector<HTMLInputElement>('#base-url')!;
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(
-      input,
-      'https://other.example/v1',
-    );
+    const input = required(document.querySelector<HTMLInputElement>('#base-url'), '#base-url');
+    setInputValue(input, 'https://other.example/v1');
     input.dispatchEvent(new Event('input', { bubbles: true }));
   });
   expect(consent().checked).toBe(false);
@@ -402,7 +409,7 @@ it('shows only a brief connection success alert and gives its replacement a full
   await render('service');
   await click('.test-button');
   expect(apiAction).toHaveBeenLastCalledWith('test', expect.any(Object));
-  const notice = document.querySelector('.settings-alert')!;
+  const notice = required(document.querySelector('.settings-alert'), '.settings-alert');
   expect(document.querySelectorAll('.settings-alert')).toHaveLength(1);
   expect(notice.textContent).toBe('Connection test passed');
   expect(document.querySelector('.test-result')).toBeNull();
@@ -424,7 +431,7 @@ it('restarts the lifetime for identical validation errors and allows manual dism
   });
   await render('service');
   await click('.test-button');
-  const first = document.querySelector('[role="alert"]')!;
+  const first = required(document.querySelector('[role="alert"]'), 'alert');
   expect(first.textContent).toContain('Enter an API Key');
   await advance(4900);
   await click('.test-button');
@@ -457,7 +464,9 @@ it('uses the same dismissible error alert for provider and save failures', async
   await advance(5000);
   await advance(180);
   expect(document.querySelector('.settings-alert')).toBeNull();
-  expect(document.querySelector<HTMLButtonElement>('.save-button')!.disabled).toBe(false);
+  expect(
+    required(document.querySelector<HTMLButtonElement>('.save-button'), '.save-button').disabled,
+  ).toBe(false);
 });
 
 it('keeps saving independent of connection tests and retains a failed result after the alert closes', async () => {
@@ -490,11 +499,8 @@ it('keeps saving independent of connection tests and retains a failed result aft
   expect(document.querySelector('[aria-label="Connection test"]')?.textContent).toBe('Test failed');
   expect(document.querySelector('.save-button')?.textContent).toContain('Settings saved');
   await act(async () => {
-    const input = document.querySelector<HTMLInputElement>('#base-url')!;
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(
-      input,
-      'https://other.example/v1',
-    );
+    const input = required(document.querySelector<HTMLInputElement>('#base-url'), '#base-url');
+    setInputValue(input, 'https://other.example/v1');
     input.dispatchEvent(new Event('input', { bubbles: true }));
   });
   expect(document.querySelector('[aria-label="Connection test"]')?.textContent).toBe(
@@ -515,16 +521,33 @@ it('resets each subtitle style section independently to its default values', asy
       ?.querySelector<HTMLButtonElement>('.reset-style');
   const currentStyle = () => ({
     original: {
-      color: document.querySelector<HTMLInputElement>('#original-color')!.value.toUpperCase(),
-      size: Number(document.querySelector<HTMLInputElement>('#original-size')!.value),
+      color: required(
+        document.querySelector<HTMLInputElement>('#original-color'),
+        '#original-color',
+      ).value.toUpperCase(),
+      size: Number(
+        required(document.querySelector<HTMLInputElement>('#original-size'), '#original-size')
+          .value,
+      ),
     },
     translation: {
-      color: document.querySelector<HTMLInputElement>('#translation-color')!.value.toUpperCase(),
-      size: Number(document.querySelector<HTMLInputElement>('#translation-size')!.value),
+      color: required(
+        document.querySelector<HTMLInputElement>('#translation-color'),
+        '#translation-color',
+      ).value.toUpperCase(),
+      size: Number(
+        required(document.querySelector<HTMLInputElement>('#translation-size'), '#translation-size')
+          .value,
+      ),
     },
-    subtitleGap: Number(document.querySelector<HTMLInputElement>('#subtitle-gap')!.value),
+    subtitleGap: Number(
+      required(document.querySelector<HTMLInputElement>('#subtitle-gap'), '#subtitle-gap').value,
+    ),
     backgroundOpacity: Number(
-      document.querySelector<HTMLInputElement>('#background-opacity')!.value,
+      required(
+        document.querySelector<HTMLInputElement>('#background-opacity'),
+        '#background-opacity',
+      ).value,
     ),
   });
 
@@ -542,12 +565,12 @@ it('resets each subtitle style section independently to its default values', asy
   ] as const) {
     stored = { ...stored, ...structuredClone(custom) };
     await act(async () => root.unmount());
-    root = createRoot(document.getElementById('root')!);
+    root = createRoot(required(document.getElementById('root'), '#root'));
     window.history.replaceState(null, '', '#appearance');
     await act(async () => root.render(<App />));
-    const button = resetButtonFor(heading);
-    expect(button?.textContent?.trim()).toBe('Reset style');
-    await act(async () => button!.click());
+    const button = required(resetButtonFor(heading), `reset button for ${heading}`);
+    expect(button.textContent?.trim()).toBe('Reset style');
+    await act(async () => button.click());
     expect(currentStyle()).toEqual(expected);
   }
 });

@@ -12,6 +12,7 @@ import {
 import { consentedSettings } from './fixtures/settings';
 import { providerReply, requestedTexts } from './fixtures/provider';
 import { longCaption, longCaptionParts, longTranslations } from './fixtures/long-caption';
+import { fakeTab, required } from './fixtures/assert';
 
 let controller: CaptionController | undefined;
 let video: HTMLVideoElement;
@@ -48,7 +49,7 @@ async function resetPrefetchEnv() {
   vi.useRealTimers();
   vi.resetModules();
   document.body.innerHTML = '<div data-player><video></video></div>';
-  video = document.querySelector('video')!;
+  video = required(document.querySelector('video'), 'video');
   Object.defineProperty(video, 'readyState', { value: 1 });
   Object.defineProperty(video, 'paused', { configurable: true, value: false });
   setCues(cues);
@@ -58,12 +59,12 @@ async function resetPrefetchEnv() {
     sender: chrome.runtime.MessageSender,
     reply: (value: Reply) => void,
   ) => unknown;
-  const sender = {
+  const sender: chrome.runtime.MessageSender = {
     id: 'extension-id',
     url: 'https://www.youtube.com/watch?v=example',
     frameId: 0,
-    tab: { id: 1 },
-  } as chrome.runtime.MessageSender;
+    tab: fakeTab({ id: 1 }),
+  };
   const { local, onChanged } = extensionStorage();
   vi.stubGlobal('chrome', {
     runtime: {
@@ -93,7 +94,7 @@ async function resetPrefetchEnv() {
       const texts = requestedTexts(init);
       requested.push(texts);
       return new Promise<Response>((resolve, reject) => {
-        pending.push({ texts, signal: init.signal!, resolve, reject });
+        pending.push({ texts, signal: required(init.signal, 'fetch signal'), resolve, reject });
         init.signal?.addEventListener('abort', () =>
           reject(new DOMException('Aborted', 'AbortError')),
         );
@@ -299,12 +300,15 @@ it('keeps prefetch running through fast advances and stretches ahead under mixed
       });
   };
   const observer = new MutationObserver(record);
-  observer.observe(document.querySelector('[data-subline-overlay]')!.shadowRoot!, {
-    subtree: true,
-    childList: true,
-    characterData: true,
-    attributes: true,
-  });
+  observer.observe(
+    required(document.querySelector('[data-subline-overlay]')?.shadowRoot, 'overlay shadowRoot'),
+    {
+      subtree: true,
+      childList: true,
+      characterData: true,
+      attributes: true,
+    },
+  );
   let cue15AtStart: { text: string; hidden: boolean } | undefined;
   for (let step = 1; step <= 240; step++) {
     video.currentTime = step * 0.25;
@@ -395,7 +399,10 @@ it('shows timeout and HTTP 500 without source, skips that batch, and translates 
     await advance(3);
     expect(requested.length).toBeGreaterThan(opening.length);
     expect(translated()?.textContent).toBe('Translating');
-    const request = pending.find((request) => request.texts.includes(`${failure} Cue 1.`))!;
+    const request = required(
+      pending.find((request) => request.texts.includes(`${failure} Cue 1.`)),
+      `pending request for ${failure}`,
+    );
     const message = failure === 'timeout' ? 'Request timed out' : 'Provider request failed';
     if (failure === 'timeout') {
       const timeout = new Error('The operation was aborted due to timeout');
@@ -554,7 +561,7 @@ it('finishes in-flight prefetch while paused and recovers pause/resume across co
     expect(openingCount).toBeGreaterThan(translationSendsPerSecond);
     const sendMessage = chrome.runtime.sendMessage;
     let failType = fault === 'none' ? '' : 'prefetch-pause';
-    const faultySend = async (message: { type: string }) => {
+    const faultySend = async (message: { type: string }): Promise<unknown> => {
       if (message.type !== failType) return sendMessage(message);
       failType = '';
       if (fault === 'dropped') throw new Error('Receiving end does not exist.');

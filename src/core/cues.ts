@@ -7,21 +7,26 @@ export interface TimedCue {
 export const cueLimit = 30000;
 export const cueTextLimit = 5000;
 
-export function validCues(value: unknown): value is TimedCue[] {
+function isTimedCue(value: unknown): value is TimedCue {
   return (
-    Array.isArray(value) &&
-    value.length <= cueLimit &&
-    value.every(
-      (cue: TimedCue) =>
-        cue &&
-        Number.isFinite(cue.startTime) &&
-        Number.isFinite(cue.endTime) &&
-        cue.startTime >= 0 &&
-        cue.endTime > cue.startTime &&
-        typeof cue.text === 'string' &&
-        cue.text.length <= cueTextLimit,
-    )
+    typeof value === 'object' &&
+    value !== null &&
+    'startTime' in value &&
+    'endTime' in value &&
+    'text' in value &&
+    typeof value.startTime === 'number' &&
+    typeof value.endTime === 'number' &&
+    Number.isFinite(value.startTime) &&
+    Number.isFinite(value.endTime) &&
+    value.startTime >= 0 &&
+    value.endTime > value.startTime &&
+    typeof value.text === 'string' &&
+    value.text.length <= cueTextLimit
   );
+}
+
+export function isValidCues(value: unknown): value is TimedCue[] {
+  return Array.isArray(value) && value.length <= cueLimit && value.every(isTimedCue);
 }
 
 export function copyCues(cues: readonly TimedCue[]): TimedCue[] {

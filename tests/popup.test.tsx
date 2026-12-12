@@ -1,4 +1,5 @@
 import { act } from 'react';
+import { required } from './fixtures/assert';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { DEFAULT_SETTINGS, applySettingsPatch, type Settings } from '../src/shared/settings';
@@ -96,7 +97,7 @@ beforeEach(() => {
     windows: { update: updateWindow },
   });
   document.body.innerHTML = '<div id="root"></div>';
-  root = createRoot(document.getElementById('root')!);
+  root = createRoot(required(document.getElementById('root'), '#root'));
 });
 
 afterEach(async () => {
@@ -111,7 +112,10 @@ async function render() {
 }
 
 function select(kind: 'source' | 'target') {
-  return document.querySelector<HTMLSelectElement>(`#popup-${kind}-language`)!;
+  return required(
+    document.querySelector<HTMLSelectElement>(`#popup-${kind}-language`),
+    `#popup-${kind}-language`,
+  );
 }
 
 async function choose(kind: 'source' | 'target', value: string) {
@@ -122,7 +126,9 @@ async function choose(kind: 'source' | 'target', value: string) {
 }
 
 async function click(selector: string) {
-  await act(async () => document.querySelector<HTMLButtonElement>(selector)!.click());
+  await act(async () =>
+    required(document.querySelector<HTMLButtonElement>(selector), selector).click(),
+  );
 }
 
 it('saves each language immediately and retains the latest provider and style settings', async () => {
@@ -219,7 +225,10 @@ it('toggles the extension without requiring a configured provider and keeps lang
 it('saves the selected display mode without touching other settings', async () => {
   await render();
   const checkbox = () =>
-    document.querySelector<HTMLInputElement>('input[name="popup-display-mode"][value="true"]')!;
+    required(
+      document.querySelector<HTMLInputElement>('input[name="popup-display-mode"][value="true"]'),
+      'display-mode radio',
+    );
   expect(checkbox().checked).toBe(false);
   await click('input[name="popup-display-mode"][value="true"]');
   expect(stored).toMatchObject({ translationOnly: true, enabled: true, targetLanguage: 'zh-CN' });
@@ -356,7 +365,9 @@ it('keeps controls disabled after a load failure and leaves settings accessible'
 
 it('keeps model and token details collapsed while settings and page status stay visible', async () => {
   await render();
-  expect(document.querySelector<HTMLDetailsElement>('details')!.open).toBe(false);
+  expect(required(document.querySelector<HTMLDetailsElement>('details'), 'details').open).toBe(
+    false,
+  );
   expect(document.querySelector('summary')?.textContent).toBe('Model and usage');
   expect(document.querySelector('details .popup-model-id')?.textContent).toBe('provider/model-id');
   expect(document.querySelector('details .popup-usage-total')).not.toBeNull();

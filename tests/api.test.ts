@@ -1,3 +1,4 @@
+import { bodyText, parseJson, required } from './fixtures/assert';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import manifest from '../public/manifest.json';
 import { TOKEN_USAGE_KEY } from '../src/shared/token-usage';
@@ -77,7 +78,7 @@ describe('OpenAI-compatible provider contract', () => {
 
   it('fetches and deduplicates model IDs with /model fallback, and reports auth errors safely', async () => {
     const fetch = vi
-      .fn()
+      .fn<(url: string, init?: RequestInit) => Promise<Response>>()
       .mockResolvedValueOnce(new Response('', { status: 404 }))
       .mockResolvedValueOnce(
         Response.json({ data: [{ id: 'model-b' }, { id: 'model-a' }, { id: 'model-a' }, {}] }),
@@ -91,7 +92,9 @@ describe('OpenAI-compatible provider contract', () => {
       'https://provider.example/api/v1/models',
       'https://provider.example/api/v1/model',
     ]);
-    expect(fetch.mock.calls[1][1].headers.Authorization).toBe('Bearer private-test-key');
+    expect(new Headers(fetch.mock.calls[1][1]?.headers).get('Authorization')).toBe(
+      'Bearer private-test-key',
+    );
     await expect(fetchModels(config())).rejects.toThrow('The API Key is invalid or expired.');
     expect(fetch).toHaveBeenCalledTimes(3);
   });
@@ -120,32 +123,49 @@ describe('OpenAI-compatible provider contract', () => {
       },
     ]) {
       const fetch = vi
-        .fn()
+        .fn<(url: string, init?: RequestInit) => Promise<Response>>()
         .mockResolvedValue(Response.json({ choices: [{ message: { content: row.reply } }] }));
       vi.stubGlobal('fetch', fetch);
       const text = 'Keep {{target_language}} and $& literal.\nSecond "quoted" line.';
       await expect(row.send(text), row.name).resolves.toEqual(row.result);
       expect(fetch).toHaveBeenCalledTimes(1);
       const [url, init] = fetch.mock.calls[0];
+      const requestInit = required(init, 'fetch init');
       expect(url).toBe('https://provider.example/api/v1/chat/completions');
-      expect(init.method).toBe('POST');
-      expect(init.redirect).toBe('error');
-      expect(init.credentials).toBe('omit');
-      const body = JSON.parse(init.body);
-      expect(body.model).toBe('subtitle-model');
-      expect(body.messages[0]).toEqual({
-        role: 'system',
-        content: expect.stringMatching(row.instructions),
+      expect(requestInit.method).toBe('POST');
+      expect(requestInit.redirect).toBe('error');
+      expect(requestInit.credentials).toBe('omit');
+      const body = parseJson(bodyText(requestInit));
+      expect(body).toMatchObject({
+        model: 'subtitle-model',
+        stream: false,
+        max_tokens: 65536,
+        temperature: 0,
+        thinking: { type: 'disabled' },
       });
-      expect(body.messages[0].content.includes('titled')).toBe(row.titled);
-      expect(body.messages[1]).toEqual({ role: 'user', content: row.user(text) });
+      if (
+        !body ||
+        typeof body !== 'object' ||
+        !('messages' in body) ||
+        !Array.isArray(body.messages)
+      )
+        throw new Error('Expected messages array');
+      const messages: readonly unknown[] = body.messages;
+      const first = messages[0];
+      if (
+        !first ||
+        typeof first !== 'object' ||
+        !('content' in first) ||
+        typeof first.content !== 'string'
+      )
+        throw new Error('Expected system message content');
+      expect(first).toEqual({ role: 'system', content: first.content });
+      expect(first.content).toMatch(row.instructions);
+      expect(first.content.includes('titled')).toBe(row.titled);
+      expect(messages[1]).toEqual({ role: 'user', content: row.user(text) });
       expect(body).not.toHaveProperty('prompt');
       expect(body).not.toHaveProperty('response_format');
-      expect(body.stream).toBe(false);
-      expect(body.max_tokens).toBe(65536);
       expect(body).not.toHaveProperty('reasoning_effort');
-      expect(body.temperature).toBe(0);
-      expect(body.thinking).toEqual({ type: 'disabled' });
     }
   });
 
@@ -164,11 +184,11 @@ describe('OpenAI-compatible provider contract', () => {
       const fail = vi.fn().mockImplementation(async () => new Response('', { status }));
       vi.stubGlobal('fetch', fail);
       const failure = { failure: { kind: 'http', status } };
-      const p1 = translate(config(), 'Hello').catch((e) => e);
+      const p1 = translate(config(), 'Hello').catch((e: unknown) => e);
       await vi.advanceTimersByTimeAsync(providerSendWindowMs);
       expect(await p1).toMatchObject(failure);
       expect(fail).toHaveBeenCalledTimes(1);
-      const p2 = translateCaptionBatch(config(), ['Hello']).catch((e) => e);
+      const p2 = translateCaptionBatch(config(), ['Hello']).catch((e: unknown) => e);
       await vi.advanceTimersByTimeAsync(providerSendWindowMs);
       expect(await p2).toMatchObject(failure);
       expect(fail).toHaveBeenCalledTimes(2);
@@ -181,8 +201,10 @@ describe('OpenAI-compatible provider contract', () => {
       runtime: { id: 'extension-id' },
       storage: {
         local: {
-          get: vi.fn(async (key: string) => ({ [key]: values[key] })),
-          set: vi.fn(async (items: Record<string, unknown>) => Object.assign(values, items)),
+          get: vi.fn(async (key: string): Promise<object> => ({ [key]: values[key] })),
+          set: vi.fn(async (items: object) => {
+            Object.assign(values, items);
+          }),
         },
       },
     });

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { source, translation, withPlayer } from './harness';
+import { required, source, translation, withPlayer } from './harness';
 import { STORAGE_KEY } from '../src/shared/settings';
 
 test('youtube: popup follows captions, quick controls, active tabs, and keyboard focus', async ({}, info) => {
@@ -62,7 +62,7 @@ test('youtube: popup follows captions, quick controls, active tabs, and keyboard
       });
       const write = chrome.storage.local.set.bind(chrome.storage.local);
       Object.defineProperty(chrome.storage.local, 'set', {
-        value: async (items: Record<string, unknown>) => {
+        value: async (items: object) => {
           await gate;
           return write(items);
         },
@@ -116,7 +116,14 @@ test('x: popup tracks status, fits languages in en/zh-CN, and reuses existing se
     const status = p.settingsPage.getByRole('status', { name: 'Page status' });
     await expect(status).toHaveText('Showing bilingual subtitles');
     const consent = await p.settingsPage.evaluate(async (key) => {
-      return (await chrome.storage.local.get(key))[key].providerConsent as string;
+      const stored: Record<string, unknown> = await chrome.storage.local.get(key);
+      const settings = stored[key];
+      return settings &&
+        typeof settings === 'object' &&
+        'providerConsent' in settings &&
+        typeof settings.providerConsent === 'string'
+        ? settings.providerConsent
+        : '';
     }, STORAGE_KEY);
     await p.settingsPage.addInitScript(() => {
       Object.defineProperty(navigator, 'language', {
@@ -127,8 +134,10 @@ test('x: popup tracks status, fits languages in en/zh-CN, and reuses existing se
       for (const setup of [false, true]) {
         await p.settingsPage.evaluate(
           async ({ key, providerConsent }) => {
-            const stored = (await chrome.storage.local.get(key))[key];
-            await chrome.storage.local.set({ [key]: { ...stored, providerConsent } });
+            const values: Record<string, unknown> = await chrome.storage.local.get(key);
+            const stored = values[key];
+            const base = stored && typeof stored === 'object' ? stored : {};
+            await chrome.storage.local.set({ [key]: { ...base, providerConsent } });
           },
           { key: STORAGE_KEY, providerConsent: setup ? '' : consent },
         );
@@ -141,7 +150,8 @@ test('x: popup tracks status, fits languages in en/zh-CN, and reuses existing se
         );
         const clipped = await language.evaluate((select: HTMLSelectElement) => {
           const style = getComputedStyle(select);
-          const context = document.createElement('canvas').getContext('2d')!;
+          const context = document.createElement('canvas').getContext('2d');
+          if (!context) throw new Error('Missing canvas 2d context');
           context.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
           const room =
             select.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
@@ -248,7 +258,9 @@ test('settings: connection tests, section navigation, browser history, and draft
           .filter((item) => {
             const style = getComputedStyle(item);
             const range = document.createRange();
-            range.selectNodeContents(item.querySelector('span')!);
+            const span = item.querySelector('span');
+            if (!span) return true;
+            range.selectNodeContents(span);
             return (
               range.getBoundingClientRect().right >
               item.getBoundingClientRect().right - parseFloat(style.paddingRight) + 0.5
@@ -314,9 +326,13 @@ test('settings: cross-section URL recovery stays visible across mobile and short
         const start = performance.now();
         while (performance.now() - start < 300) {
           await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-          const heading = document.querySelector('.page-heading')!.getBoundingClientRect();
-          const save = document.querySelector('.save-button')!.getBoundingClientRect();
-          const title = document.querySelector('h1')!.getBoundingClientRect();
+          const headingElement = document.querySelector('.page-heading');
+          const saveElement = document.querySelector('.save-button');
+          const titleElement = document.querySelector('h1');
+          if (!headingElement || !saveElement || !titleElement) return false;
+          const heading = headingElement.getBoundingClientRect();
+          const save = saveElement.getBoundingClientRect();
+          const title = titleElement.getBoundingClientRect();
           if (
             heading.top < 0 ||
             title.top < 0 ||
@@ -331,7 +347,9 @@ test('settings: cross-section URL recovery stays visible across mobile and short
           )
             return false;
           for (const selector of ['#base-url', '#base-url-error']) {
-            const box = document.querySelector(selector)!.getBoundingClientRect();
+            const element = document.querySelector(selector);
+            if (!element) return false;
+            const box = element.getBoundingClientRect();
             if (box.top < Math.max(0, heading.bottom) || box.bottom > innerHeight) return false;
           }
         }
@@ -349,8 +367,11 @@ test('settings: cross-section URL recovery stays visible across mobile and short
       await expect(notice).toBeVisible();
       expect(
         await p.settingsPage.evaluate(() => {
-          const notice = document.querySelector('.settings-alert')!.getBoundingClientRect();
-          const heading = document.querySelector('.page-heading')!.getBoundingClientRect();
+          const noticeElement = document.querySelector('.settings-alert');
+          const headingElement = document.querySelector('.page-heading');
+          if (!noticeElement || !headingElement) return false;
+          const notice = noticeElement.getBoundingClientRect();
+          const heading = headingElement.getBoundingClientRect();
           return (
             notice.top >= heading.bottom ||
             notice.right <= heading.left ||
@@ -495,7 +516,7 @@ test('settings: responsive layout, brand font, style preview dialog, hover cards
     await expect.poll(outline).not.toEqual(selection);
     await expect(selected).toHaveAttribute('aria-pressed', 'true');
     const slider = p.settingsPage.locator('#original-size');
-    const box = (await slider.boundingBox())!;
+    const box = required(await slider.boundingBox(), 'slider box');
     await slider.click({ position: { x: box.width * 0.75, y: box.height / 2 - 10 } });
     expect(Number(await slider.inputValue())).toBeGreaterThan(24);
     await p.settingsPage.locator('.save-button').focus();

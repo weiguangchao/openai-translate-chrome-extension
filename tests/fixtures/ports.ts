@@ -1,36 +1,57 @@
 import { vi } from 'vitest';
 
-export function portPair(name: string, sender?: chrome.runtime.MessageSender) {
-  const messages = [new Set<(message: unknown) => void>(), new Set<(message: unknown) => void>()];
-  const disconnects = [new Set<() => void>(), new Set<() => void>()];
-  let closed = false;
-  const ports = [0, 1].map((index) => ({
-    name,
-    sender: index === 1 ? sender : undefined,
-    onMessage: {
-      addListener: (listener: (message: unknown) => void) => messages[index].add(listener),
-      removeListener: (listener: (message: unknown) => void) => messages[index].delete(listener),
-    },
-    onDisconnect: {
-      addListener: (listener: () => void) => disconnects[index].add(listener),
-      removeListener: (listener: () => void) => disconnects[index].delete(listener),
-    },
-    postMessage: vi.fn((message: unknown) => {
-      if (closed) throw new Error('Port disconnected');
-      queueMicrotask(() => {
-        for (const listener of messages[1 - index]) listener(message);
-      });
-    }),
-    disconnect: vi.fn(() => {
-      if (closed) return;
-      closed = true;
-      queueMicrotask(() => {
-        for (const listener of disconnects[1 - index]) listener();
-      });
-    }),
-  }));
+function chromeEvent<F extends (...args: never[]) => void>(
+  listeners: Set<F>,
+): chrome.events.Event<F> {
   return {
-    client: ports[0] as unknown as chrome.runtime.Port,
-    server: ports[1] as unknown as chrome.runtime.Port,
+    addListener: (listener: F) => {
+      listeners.add(listener);
+    },
+    removeListener: (listener: F) => {
+      listeners.delete(listener);
+    },
+    hasListener: (listener: F) => listeners.has(listener),
+    hasListeners: () => listeners.size > 0,
+    addRules: () => {},
+    getRules: () => {},
+    removeRules: () => {},
+  };
+}
+
+export function portPair(name: string, sender?: chrome.runtime.MessageSender) {
+  const messages = [
+    new Set<(message: unknown, port: chrome.runtime.Port) => void>(),
+    new Set<(message: unknown, port: chrome.runtime.Port) => void>(),
+  ];
+  const disconnects = [
+    new Set<(port: chrome.runtime.Port) => void>(),
+    new Set<(port: chrome.runtime.Port) => void>(),
+  ];
+  let closed = false;
+  const ports: chrome.runtime.Port[] = [0, 1].map((index) => {
+    const port: chrome.runtime.Port = {
+      name,
+      sender: index === 1 ? sender : undefined,
+      onMessage: chromeEvent(messages[index]),
+      onDisconnect: chromeEvent(disconnects[index]),
+      postMessage: vi.fn((message: unknown) => {
+        if (closed) throw new Error('Port disconnected');
+        queueMicrotask(() => {
+          for (const listener of messages[1 - index]) listener(message, ports[1 - index]);
+        });
+      }),
+      disconnect: vi.fn(() => {
+        if (closed) return;
+        closed = true;
+        queueMicrotask(() => {
+          for (const listener of disconnects[1 - index]) listener(ports[1 - index]);
+        });
+      }),
+    };
+    return port;
+  });
+  return {
+    client: ports[0],
+    server: ports[1],
   };
 }

@@ -6,7 +6,8 @@ export type { LanguageSegmenter, TextRange } from './lines';
 export { subtitleDisplayLength } from './width';
 
 export function segmenterFor(language: string): LanguageSegmenter {
-  switch (supportedLanguage(language)) {
+  const supported = supportedLanguage(language);
+  switch (supported) {
     case 'en':
       return english;
     case 'zh-CN':
@@ -14,7 +15,12 @@ export function segmenterFor(language: string): LanguageSegmenter {
       return chinese;
     case 'ja':
       return japanese;
-    default:
+    case 'ko':
+    case null:
       return noop;
+    default: {
+      const _exhaustive: never = supported;
+      return _exhaustive;
+    }
   }
 }

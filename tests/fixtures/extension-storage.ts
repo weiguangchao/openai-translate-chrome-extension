@@ -4,18 +4,20 @@ import { vi } from 'vitest';
 
 type Listener = (changes: Record<string, chrome.storage.StorageChange>, area: string) => void;
 
+type PermissionListener = (value: chrome.permissions.Permissions) => void;
+
 export function extensionPermissions() {
   return {
     contains: vi.fn().mockResolvedValue(true),
-    onAdded: { addListener: vi.fn() },
-    onRemoved: { addListener: vi.fn() },
+    onAdded: { addListener: vi.fn<(listener: PermissionListener) => void>() },
+    onRemoved: { addListener: vi.fn<(listener: PermissionListener) => void>() },
   };
 }
 
 export function sessionStorage(stored = new Map<string, unknown>()) {
   return {
     stored,
-    get: vi.fn(async (keys: string | string[] | null) => {
+    get: vi.fn(async (keys: string | string[] | null): Promise<object> => {
       const selected =
         keys === null ? [...stored.keys()] : typeof keys === 'string' ? [keys] : keys;
       return Object.fromEntries(
@@ -24,8 +26,9 @@ export function sessionStorage(stored = new Map<string, unknown>()) {
           .map((key) => [key, structuredClone(stored.get(key))]),
       );
     }),
-    set: vi.fn(async (items: Record<string, unknown>) => {
-      for (const [key, value] of Object.entries(items)) stored.set(key, structuredClone(value));
+    set: vi.fn(async (items: object) => {
+      const entries: [string, unknown][] = Object.entries(items);
+      for (const [key, value] of entries) stored.set(key, structuredClone(value));
     }),
     remove: vi.fn(async (keys: string[]) => {
       for (const key of keys) stored.delete(key);
@@ -45,12 +48,13 @@ export function extensionStorage(stored = new Map<string, unknown>()) {
     stored,
     local: {
       setAccessLevel: vi.fn().mockResolvedValue(undefined),
-      get: vi.fn(async (key: string) =>
+      get: vi.fn(async (key: string): Promise<object> =>
         stored.has(key) ? { [key]: structuredClone(stored.get(key)) } : {},
       ),
-      set: vi.fn(async (items: Record<string, unknown>) => {
+      set: vi.fn(async (items: object) => {
         const changes: Record<string, chrome.storage.StorageChange> = {};
-        for (const [key, value] of Object.entries(items)) {
+        const entries: [string, unknown][] = Object.entries(items);
+        for (const [key, value] of entries) {
           changes[key] = { oldValue: stored.get(key), newValue: structuredClone(value) };
           stored.set(key, structuredClone(value));
         }

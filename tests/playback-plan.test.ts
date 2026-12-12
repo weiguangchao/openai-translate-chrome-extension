@@ -95,7 +95,7 @@ it('waits for a growing batch far ahead of playback', () => {
 });
 
 it('stretches the buffer to three times the slow tail of recent replies', () => {
-  const samples = [...Array(4).fill(15000), ...Array(28).fill(2000)];
+  const samples = [...Array<number>(4).fill(15000), ...Array<number>(28).fill(2000)];
   expect(typicalLatency(samples)).toBe(2000);
   expect(slowLatency(samples)).toBe(15000);
   const requests = planPlayback({ time: 0, rate: 1, cues: cues(20), samples });
@@ -109,12 +109,14 @@ it('stretches the buffer to three times the slow tail of recent replies', () => 
 it('takes the median of the latest replies and the 90th percentile of all kept ones', () => {
   expect(typicalLatency([])).toBe(latencyDefaultMs);
   expect(slowLatency([])).toBe(2 * latencyDefaultMs);
-  expect(typicalLatency([...Array(latencySampleLimit).fill(11000), 3000, 3000, 3000])).toBe(11000);
-  expect(typicalLatency([...Array(latencySampleLimit).fill(3000), 48190])).toBe(3000);
+  expect(typicalLatency([...Array<number>(latencySampleLimit).fill(11000), 3000, 3000, 3000])).toBe(
+    11000,
+  );
+  expect(typicalLatency([...Array<number>(latencySampleLimit).fill(3000), 48190])).toBe(3000);
   expect(typicalLatency([48190])).toBe(latencyMaxMs);
   expect(typicalLatency([500])).toBe(latencyMinMs);
-  expect(slowLatency([...Array(9).fill(3000), 30000])).toBe(3000);
-  expect(slowLatency([...Array(8).fill(3000), 30000, 30000])).toBe(30000);
+  expect(slowLatency([...Array<number>(9).fill(3000), 30000])).toBe(3000);
+  expect(slowLatency([...Array<number>(8).fill(3000), 30000, 30000])).toBe(30000);
   expect(slowLatency([500])).toBe(latencyMinMs);
 });
 

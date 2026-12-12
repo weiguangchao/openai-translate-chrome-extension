@@ -17,7 +17,8 @@ export function readStoredTranslation(value: unknown): string | null {
 
 export function readTranslatedCaption(value: unknown): TranslatedCaption | null {
   if (!value || typeof value !== 'object') return null;
-  const { translation, provider } = value as Record<string, unknown>;
+  const translation = 'translation' in value ? value.translation : undefined;
+  const provider = 'provider' in value ? value.provider : undefined;
   const text = readStoredTranslation(translation);
   const kind = readProviderKind(provider);
   return text !== null && kind !== null ? { translation: text, provider: kind } : null;

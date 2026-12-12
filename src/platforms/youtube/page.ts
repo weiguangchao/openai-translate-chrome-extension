@@ -58,7 +58,10 @@ function observeRequests(entries: PerformanceEntry[]): void {
       if (value) parameters.set(name, value);
     }
     requestContexts.set(key, { startedAt: entry.startTime, parameters });
-    if (requestContexts.size > 8) requestContexts.delete(requestContexts.keys().next().value!);
+    if (requestContexts.size > 8) {
+      const oldest = requestContexts.keys().next().value;
+      if (oldest !== undefined) requestContexts.delete(oldest);
+    }
     if (previous?.parameters.toString() !== parameters.toString()) refresh?.();
   }
 }
@@ -77,25 +80,22 @@ function trackResource(track: Track | undefined): CaptionResource | undefined {
     url.searchParams.set('fmt', 'json3');
     url.searchParams.delete('tlang');
   }
+  const kind = captionKind(track);
   return {
     id: JSON.stringify([
       track.vssId ?? null,
       track.languageCode ?? url?.searchParams.get('lang'),
-      captionKind(track),
+      kind,
       url?.searchParams.get('name'),
     ]),
     url: url?.href,
-    kind: captionKind(track)!,
+    kind,
     language: track.languageCode ?? url?.searchParams.get('lang') ?? '',
   };
 }
 
-function captionKind(track: Track | undefined): YoutubeCaptionKind | null {
-  return track
-    ? track.kind === 'asr' || track.vssId?.startsWith('a.')
-      ? 'asr'
-      : 'authored'
-    : null;
+function captionKind(track: Track): YoutubeCaptionKind {
+  return track.kind === 'asr' || track.vssId?.startsWith('a.') ? 'asr' : 'authored';
 }
 
 function select(videoId: string): CaptionResource | null | undefined {

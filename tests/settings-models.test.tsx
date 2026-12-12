@@ -11,6 +11,7 @@ import {
   saveSettings,
 } from '../src/shared/storage';
 import { App } from '../src/ui/App';
+import { required, setInputValue } from './fixtures/assert';
 
 vi.mock('../src/shared/storage', () => ({
   isExtension: true,
@@ -41,7 +42,7 @@ beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   vi.stubGlobal('chrome', { runtime: { getManifest: () => ({ version: '0.1.2' }) } });
   document.body.innerHTML = '<div id="root"></div>';
-  root = createRoot(document.getElementById('root')!);
+  root = createRoot(required(document.getElementById('root'), '#root'));
 });
 
 afterEach(async () => {
@@ -55,7 +56,9 @@ async function render() {
 }
 
 async function fetchModels() {
-  await act(async () => document.querySelector<HTMLButtonElement>('.fetch-button')!.click());
+  await act(async () =>
+    required(document.querySelector<HTMLButtonElement>('.fetch-button'), '.fetch-button').click(),
+  );
 }
 
 function options() {
@@ -66,8 +69,9 @@ function options() {
 
 async function edit(id: string, value: string) {
   await act(async () => {
-    const input = document.getElementById(id)!;
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value);
+    const input = required(document.getElementById(id), `#${id}`);
+    if (!(input instanceof HTMLInputElement)) throw new Error(`Expected input #${id}`);
+    setInputValue(input, value);
     input.dispatchEvent(new Event('input', { bubbles: true }));
   });
 }
@@ -75,7 +79,9 @@ async function edit(id: string, value: string) {
 it('restores the cached list and keeps the selected model without requesting the provider', async () => {
   await render();
   expect(options()).toEqual(['', 'chosen-model', 'cached-a', 'cached-b']);
-  expect(document.querySelector<HTMLSelectElement>('#model')!.value).toBe('chosen-model');
+  expect(required(document.querySelector<HTMLSelectElement>('#model'), '#model').value).toBe(
+    'chosen-model',
+  );
   expect(apiAction).not.toHaveBeenCalled();
   expect(saveSettings).not.toHaveBeenCalled();
 });
@@ -146,7 +152,9 @@ it('keeps fetched models usable but reports that persistence failed', async () =
   expect(document.querySelector('[role="alert"]')?.textContent).toContain(
     'could not be cached locally',
   );
-  expect(document.querySelector<HTMLButtonElement>('.fetch-button')!.disabled).toBe(false);
+  expect(
+    required(document.querySelector<HTMLButtonElement>('.fetch-button'), '.fetch-button').disabled,
+  ).toBe(false);
 });
 
 it('offers only the OpenAI-compatible service and requires its API key on a fresh install', async () => {
@@ -155,7 +163,9 @@ it('offers only the OpenAI-compatible service and requires its API key on a fres
   expect(document.querySelector('input[name="provider"]')).toBeNull();
   expect(document.querySelector('#base-url')).not.toBeNull();
   expect(document.querySelector('#api-key')).not.toBeNull();
-  await act(async () => document.querySelector<HTMLButtonElement>('.test-button')!.click());
+  await act(async () =>
+    required(document.querySelector<HTMLButtonElement>('.test-button'), '.test-button').click(),
+  );
   expect(apiAction).not.toHaveBeenCalled();
   expect(document.querySelector('[aria-label="Connection test"]')?.textContent).toBe(
     'Not configured',
@@ -165,7 +175,9 @@ it('offers only the OpenAI-compatible service and requires its API key on a fres
 it('requires a fresh connection test after the Base URL changes away and back', async () => {
   vi.mocked(apiAction).mockResolvedValue('译文');
   await render();
-  await act(async () => document.querySelector<HTMLButtonElement>('.test-button')!.click());
+  await act(async () =>
+    required(document.querySelector<HTMLButtonElement>('.test-button'), '.test-button').click(),
+  );
   expect(document.querySelector('[aria-label="Connection test"]')?.textContent).toBe('Test passed');
   await edit('base-url', 'https://other.example/v1');
   await edit('base-url', settings.baseUrl);

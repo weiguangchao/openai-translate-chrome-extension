@@ -20,7 +20,9 @@ void loadUiLanguage()
         'Subline 雙語字幕',
         'Subline バイリンガル字幕',
       );
-    ReactDOM.createRoot(document.getElementById('root')!).render(
-      <React.StrictMode>{popup ? <Popup /> : <App />}</React.StrictMode>,
-    );
+    const root = document.getElementById('root');
+    if (root)
+      ReactDOM.createRoot(root).render(
+        <React.StrictMode>{popup ? <Popup /> : <App />}</React.StrictMode>,
+      );
   });

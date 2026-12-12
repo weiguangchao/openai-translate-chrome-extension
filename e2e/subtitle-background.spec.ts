@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { source, translation, withPlayer } from './harness';
+import { required, source, translation, withPlayer } from './harness';
 import { longCaptionParts, longTranslations } from '../tests/fixtures/long-caption';
 
 test('youtube: bilingual captions share one fitted background', async ({}, info) => {
@@ -13,9 +13,9 @@ test('youtube: bilingual captions share one fitted background', async ({}, info)
     await expect(background).toHaveCSS('gap', '6px');
     await expect(p.original).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
     await expect(p.translated).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
-    const original = (await p.original.boundingBox())!;
-    const translated = (await p.translated.boundingBox())!;
-    const box = (await background.boundingBox())!;
+    const original = required(await p.original.boundingBox(), 'original box');
+    const translated = required(await p.translated.boundingBox(), 'translated box');
+    const box = required(await background.boundingBox(), 'background box');
     expect(translated.y - original.y - original.height).toBeCloseTo(6);
     expect(box.width).toBeCloseTo(Math.max(original.width, translated.width) + 24);
     expect(box.height).toBeCloseTo(original.height + translated.height + 14);
@@ -27,7 +27,7 @@ test('youtube: bilingual captions share one fitted background', async ({}, info)
     await expect(p.original).toBeHidden();
     await expect(p.translated).toBeVisible();
     await expect
-      .poll(async () => (await background.boundingBox())!.height)
+      .poll(async () => required(await background.boundingBox(), 'background box').height)
       .toBeCloseTo(translated.height + 8);
     await p.settings({ translationOnly: false });
     await p.pair(source, translation);
@@ -62,8 +62,8 @@ test('x: captions resize with a small player without losing text or changing tim
       await expect(p.translated).toHaveCSS('font-size', '14px');
       await expect(background).toHaveCSS('gap', '3.75px');
       await p.pair(longCaptionParts[0], longTranslations[0]);
-      const player = (await p.page.locator('#player').boundingBox())!;
-      const box = (await background.boundingBox())!;
+      const player = required(await p.page.locator('#player').boundingBox(), 'player box');
+      const box = required(await background.boundingBox(), 'background box');
       expect(box.height).toBeLessThan(player.height / 2);
       expect(box.x).toBeGreaterThanOrEqual(player.x);
       expect(box.x + box.width).toBeLessThanOrEqual(player.x + player.width);
