@@ -114,6 +114,7 @@
           ['en-asr', 'en', 'English (auto)'],
           ['zh-TW', 'zh-TW', '繁體中文'],
           ['zh-CN', 'zh-CN', '中文'],
+          null,
           ['ja-asr', 'ja', '日本語'],
           ['ko-asr', 'ko', '한국어'],
           ['fr', 'fr', 'Français'],
@@ -131,16 +132,16 @@
                       return `${media()}/pl/master.m3u8?tag=14`;
                     },
                     get subtitleTracks() {
-                      return subtitles.map(([code, lang, name]) => ({
-                        name,
-                        lang,
-                        url: `${media()}/pl/s0/${code}.m3u8`,
-                      }));
+                      return subtitles.map((track) => {
+                        if (!track) return null;
+                        const [code, lang, name] = track;
+                        return { name, lang, url: `${media()}/pl/s0/${code}.m3u8` };
+                      });
                     },
                     get subtitleTrack() {
                       if (!state.language) return -1;
                       const code = state.kind === 'asr' ? `${state.language}-asr` : state.language;
-                      return subtitles.findIndex(([id]) => id === code);
+                      return subtitles.findIndex((track) => track?.[0] === code);
                     },
                   },
                 },

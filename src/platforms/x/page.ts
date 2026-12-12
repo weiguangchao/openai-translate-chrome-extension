@@ -6,45 +6,61 @@ import { fetchSubtitleText, loadWebVtt } from '../../core/webvtt';
 import { parseXSubtitlePlaylist, xMediaUrl } from './captions';
 import { activeXVideo, xVideoId } from './player';
 
-interface SubtitleTrack {
-  lang?: string;
-  url?: string;
-}
-interface HlsPlayer {
-  url?: string;
-  media?: unknown;
-  subtitleTracks?: SubtitleTrack[];
-  subtitleTrack?: number;
-}
-interface Fiber {
-  return?: Fiber;
-  memoizedProps?: { value?: { playerApi?: { video?: { hlsJs?: HlsPlayer } } } };
+function isObject(value: unknown): value is object {
+  return typeof value === 'object' && value !== null;
 }
 
-function hlsPlayer(video: HTMLVideoElement): HlsPlayer | undefined {
+function readHlsJs(fiber: object): object | undefined {
+  if (!('memoizedProps' in fiber) || !isObject(fiber.memoizedProps)) return;
+  const props = fiber.memoizedProps;
+  if (!('value' in props) || !isObject(props.value)) return;
+  const value = props.value;
+  if (!('playerApi' in value) || !isObject(value.playerApi)) return;
+  const api = value.playerApi;
+  if (!('video' in api) || !isObject(api.video)) return;
+  const video = api.video;
+  if (!('hlsJs' in video) || !isObject(video.hlsJs)) return;
+  return video.hlsJs;
+}
+
+function hlsPlayer(video: HTMLVideoElement): object | undefined {
   let element = video.parentElement;
-  let key: string | undefined;
+  let fiber: unknown;
   for (let depth = 0; element && depth < 12; depth++, element = element.parentElement) {
-    key = Object.keys(element).find((name) => name.startsWith('__reactFiber$'));
-    if (key) break;
+    const key = Object.keys(element).find((name) => name.startsWith('__reactFiber$'));
+    if (key) {
+      fiber = Reflect.get(element, key);
+      break;
+    }
   }
-  let fiber = key ? (element as unknown as Record<string, Fiber>)[key] : undefined;
-  for (let depth = 0; fiber && depth < 40; depth++, fiber = fiber.return) {
-    const hls = fiber.memoizedProps?.value?.playerApi?.video?.hlsJs;
-    if (hls?.media === video) return hls;
+  for (let depth = 0; isObject(fiber) && depth < 40; depth++) {
+    const hls = readHlsJs(fiber);
+    if (hls && 'media' in hls && hls.media === video) return hls;
+    fiber = 'return' in fiber ? fiber.return : undefined;
   }
 }
 
 function playerState() {
   const video = activeXVideo();
   const hls = video && hlsPlayer(video);
-  const url = typeof hls?.url === 'string' ? xMediaUrl(hls.url) : undefined;
-  if (!hls || !url) return null;
-  const tracks = Array.isArray(hls.subtitleTracks) ? hls.subtitleTracks : [];
-  const index = hls.subtitleTrack;
-  const selected = Number.isInteger(index) ? tracks[index!] : undefined;
-  const playlist = typeof selected?.url === 'string' ? xMediaUrl(selected.url) : undefined;
-  return { url, playlist, language: selected ? (selected.lang ?? '') : null };
+  if (!hls || !('url' in hls) || typeof hls.url !== 'string') return null;
+  const url = xMediaUrl(hls.url);
+  if (!url) return null;
+  const tracks = 'subtitleTracks' in hls ? hls.subtitleTracks : undefined;
+  const index = 'subtitleTrack' in hls ? hls.subtitleTrack : undefined;
+  const selected: unknown =
+    Array.isArray(tracks) &&
+    typeof index === 'number' &&
+    Number.isInteger(index) &&
+    index >= 0 &&
+    index < tracks.length
+      ? tracks[index]
+      : undefined;
+  if (!isObject(selected)) return { url, playlist: undefined, language: null };
+  const playlist =
+    'url' in selected && typeof selected.url === 'string' ? xMediaUrl(selected.url) : undefined;
+  const language = 'lang' in selected && typeof selected.lang === 'string' ? selected.lang : '';
+  return { url, playlist, language };
 }
 
 servePageTimeline('x', {
@@ -56,18 +72,15 @@ servePageTimeline('x', {
     } catch {}
     const videoId = JSON.stringify([request.videoId, player ? mediaIdentity(player.url) : null]);
     const playlist = player?.playlist;
-    cache.select(videoId, playlist ? mediaIdentity(playlist) : '', player?.language ?? null);
-    if (
-      player?.language !== null &&
-      player?.language !== undefined &&
-      !supportedLanguage(player.language)
-    ) {
+    const language = player?.language;
+    cache.select(videoId, playlist ? mediaIdentity(playlist) : '', language ?? null);
+    if (language !== null && language !== undefined && !supportedLanguage(language)) {
       if (cache.state.mode !== 'model') cache.update({ mode: 'model', source: [] });
       return;
     }
     if (!player && cache.state.mode !== 'model') cache.update({ mode: 'model' });
     else if (player && !playlist && cache.state.source === null) cache.update({ source: [] });
-    if (playlist)
+    if (playlist && language !== null && language !== undefined)
       cache.load(playlist, async (signal) => {
         const files = parseXSubtitlePlaylist(await fetchSubtitleText(playlist, signal), playlist);
         if (!files.length) throw new Error('Empty subtitle playlist');
@@ -76,7 +89,7 @@ servePageTimeline('x', {
             files.map((url) => ({ url, offset: 0 })),
             signal,
           ),
-          player!.language!,
+          language,
         );
       });
   },
