@@ -2,10 +2,7 @@ import { expect, it } from 'vitest';
 import manifest from '../public/manifest.json';
 import { PLATFORMS, platformForUrl, platformMatches } from '../src/shared/platforms';
 
-const { content_scripts: scripts, host_permissions: hosts } = manifest as {
-  content_scripts: { matches: string[]; js: string[]; world?: string }[];
-  host_permissions: string[];
-};
+const { content_scripts: scripts, host_permissions: hosts } = manifest;
 
 it('injects each platform page and content script exactly on its registered sites', () => {
   expect(PLATFORMS.map(({ id }) => id)).toEqual(['youtube', 'x']);
@@ -15,10 +12,12 @@ it('injects each platform page and content script exactly on its registered site
     const own = scripts.filter((script) =>
       script.js.every((file) => file.startsWith(`${platform.id}-`)),
     );
-    expect(own.map(({ js, world }) => [js, world ?? 'ISOLATED'])).toEqual([
-      [[`${platform.id}-page.js`], 'MAIN'],
-      [[`${platform.id}-content.js`], 'ISOLATED'],
-    ]);
+    expect(own.map((script) => [script.js, 'world' in script ? script.world : 'ISOLATED'])).toEqual(
+      [
+        [[`${platform.id}-page.js`], 'MAIN'],
+        [[`${platform.id}-content.js`], 'ISOLATED'],
+      ],
+    );
     for (const script of own) expect(script.matches).toEqual(platform.matches);
   }
 });

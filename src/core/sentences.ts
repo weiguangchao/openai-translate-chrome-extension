@@ -32,11 +32,12 @@ export async function subtitleCaptions(
   for (let index = 0; index < events.length; index++) {
     const event = events[index];
     const parts = event.parts ?? [event];
+    const lastChar = text.at(-1);
     if (
-      text &&
+      lastChar &&
       !/\s$/.test(text) &&
       !/^\s/.test(parts[0]?.text ?? '') &&
-      !(cjk.test(text.at(-1)!) && cjk.test(parts[0]?.text[0] ?? ''))
+      !(cjk.test(lastChar) && cjk.test(parts[0]?.text[0] ?? ''))
     )
       text += ' ';
     if (index && [event, events[index - 1]].some((cue) => standalone.test(cue.text.trim())))
@@ -49,10 +50,11 @@ export async function subtitleCaptions(
       const gap = previous ? part.startTime - previous.endTime : 0;
       const wordPause =
         automatic &&
-        previous?.wordTimed &&
+        previous !== undefined &&
+        previous.wordTimed &&
         wordTimed &&
         words === 1 &&
-        part.startTime - previous!.startTime >= 1.5;
+        part.startTime - previous.startTime >= 1.5;
       if (previous && (gap >= 0.8 || wordPause)) {
         pauses.push(text.length);
         if (wordPause) previous.endTime = Math.min(previous.endTime, previous.startTime + 0.6);

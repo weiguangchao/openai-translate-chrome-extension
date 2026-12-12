@@ -4,6 +4,7 @@ import {
   gardenSource,
   nextSource,
   nextTranslation,
+  required,
   source,
   thirdSource,
   thirdTranslation,
@@ -30,7 +31,7 @@ test('youtube: returning to the same tab from another site still translates afte
     await p.play();
     await p.pair(thirdSource, thirdTranslation);
     expect(p.posts).toHaveLength(openingCount + 1);
-    expect(p.posts.at(-1)!.inputs).toEqual([{ id: 0, text: thirdSource }]);
+    expect(required(p.posts.at(-1), 'last post').inputs).toEqual([{ id: 0, text: thirdSource }]);
   });
 });
 
@@ -57,7 +58,7 @@ test('youtube: a stopped worker restarts on demand and keeps stored translations
     await p.page.evaluate(() => window.fixture.switchVideo('third'));
     await p.pair(thirdSource, thirdTranslation);
     expect(p.posts).toHaveLength(openingCount + 1);
-    expect(p.posts.at(-1)!.inputs).toEqual([{ id: 0, text: thirdSource }]);
+    expect(required(p.posts.at(-1), 'last post').inputs).toEqual([{ id: 0, text: thirdSource }]);
     await worker.detach();
   });
 });

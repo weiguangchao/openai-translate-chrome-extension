@@ -1,4 +1,5 @@
 import type { PlaybackCue } from '../../src/shared/playback-plan';
+import { bodyText, parseJson } from './assert';
 
 export function prefetchItems(texts: readonly string[], startAt = 0): PlaybackCue[] {
   return texts.map((text, index) => {
@@ -15,11 +16,24 @@ export function packedCues(texts: readonly string[], start = 5): PlaybackCue[] {
 }
 
 export function requestedTexts(init: RequestInit): string[] {
-  const { messages } = JSON.parse(init.body as string) as {
-    messages: { role: string; content: string }[];
-  };
+  const parsed = parseJson(bodyText(init));
+  if (
+    !parsed ||
+    typeof parsed !== 'object' ||
+    !('messages' in parsed) ||
+    !Array.isArray(parsed.messages)
+  )
+    throw new Error('Expected messages array');
+  const second: unknown = parsed.messages[1];
+  if (
+    !second ||
+    typeof second !== 'object' ||
+    !('content' in second) ||
+    typeof second.content !== 'string'
+  )
+    throw new Error('Expected user message content');
   return [
-    ...messages[1].content.matchAll(/^\[\[p\d+\]\]\n([\s\S]*?)(?=^\[\[(?:p\d+|source_end)\]\]$)/gm),
+    ...second.content.matchAll(/^\[\[p\d+\]\]\n([\s\S]*?)(?=^\[\[(?:p\d+|source_end)\]\]$)/gm),
   ].map((match) => match[1].trim());
 }
 

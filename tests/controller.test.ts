@@ -6,6 +6,7 @@ import type { Reply } from '../src/shared/messages';
 import type { TranslateFailure } from '../src/shared/provider-error';
 import { publicSettings } from '../src/shared/settings';
 import { consentedSettings } from './fixtures/settings';
+import { required } from './fixtures/assert';
 
 let controller: CaptionController | undefined;
 let source: CaptionSource;
@@ -36,7 +37,7 @@ beforeEach(() => {
   );
   vi.stubGlobal('chrome', { runtime: { id: 'extension-id', sendMessage } });
   document.body.innerHTML = '<div id="player"><video></video><div id="layer">Native</div></div>';
-  const video = document.querySelector('video')!;
+  const video = required(document.querySelector('video'), 'video');
   Object.defineProperties(video, {
     textTracks: { value: [] },
     readyState: { value: 1 },
@@ -69,9 +70,10 @@ afterEach(() => {
 
 const lines = () =>
   [
-    ...document
-      .querySelector('[data-subline-overlay]')!
-      .shadowRoot!.querySelectorAll<HTMLElement>('.line'),
+    ...required(
+      document.querySelector('[data-subline-overlay]')?.shadowRoot,
+      'overlay shadowRoot',
+    ).querySelectorAll<HTMLElement>('.line'),
   ].map((line) => (line.hidden ? null : line.textContent));
 
 it('shows only the error text for every failure kind without its source or a prefix', async () => {
@@ -186,7 +188,7 @@ it('replaces the visible caption when only the page title changes', async () => 
 });
 
 it('drives any platform through the waiting, live and timeline caption sources', async () => {
-  const layer = document.getElementById('layer')!;
+  const layer = required(document.getElementById('layer'), '#layer');
   controller = new CaptionController(
     () => platform,
     publicSettings({ ...consentedSettings, apiKey: 'key', model: 'model' }),
@@ -233,7 +235,7 @@ it('drives any platform through the waiting, live and timeline caption sources',
 });
 
 it('shows no source while the caption source is still being checked', async () => {
-  const layer = document.getElementById('layer')!;
+  const layer = required(document.getElementById('layer'), '#layer');
   const checking: CaptionSource[] = [
     {
       kind: 'live',
@@ -336,7 +338,7 @@ it('discards a late cached response after translation or source identity changes
           })
         : Promise.resolve({ ok: true, data: null }),
     );
-    const video = document.querySelector('video')!;
+    const video = required(document.querySelector('video'), 'video');
     Object.defineProperty(video, 'paused', { value: true });
     source = {
       kind: 'timeline',
@@ -378,7 +380,7 @@ it('retries a paused cache lookup invalidated by a later seek event', async () =
         })
       : Promise.resolve({ ok: true, data: null }),
   );
-  const video = document.querySelector('video')!;
+  const video = required(document.querySelector('video'), 'video');
   Object.defineProperty(video, 'paused', { value: true });
   source = {
     kind: 'timeline',
@@ -430,7 +432,7 @@ it('keeps a displayed translation when playback resumes through a rebuffer seek'
     }
     return new Promise(() => {});
   });
-  const video = document.querySelector('video')!;
+  const video = required(document.querySelector('video'), 'video');
   video.currentTime = 2;
   source = {
     kind: 'timeline',
@@ -526,13 +528,16 @@ it('treats a translation that reads like the loading placeholder as a translatio
   await vi.advanceTimersByTimeAsync(450);
   const traced = () =>
     sendMessage.mock.calls
-      .map(([message]) => message as { type: string; state?: string })
+      .map(([message]) => message)
       .filter((message) => message.type === 'trace')
-      .at(-1)?.state;
+      .map((message) =>
+        'state' in message && typeof message.state === 'string' ? message.state : undefined,
+      )
+      .at(-1);
   expect(lines()).toEqual(['Translating.', 'Translating']);
   expect(traced()).toBe('ready');
 
-  const video = document.querySelector('video')!;
+  const video = required(document.querySelector('video'), 'video');
   Object.defineProperty(video, 'seeking', { configurable: true, value: true });
   video.dispatchEvent(new Event('seeking'));
   await vi.advanceTimersByTimeAsync(0);
@@ -616,7 +621,7 @@ it('keeps ready captions when the playback rate changes and plans at the new rat
   await vi.advanceTimersByTimeAsync(0);
   expect(lines()).toEqual(['Current caption.', '译文 Current caption.']);
   sendMessage.mockClear();
-  const video = document.querySelector('video')!;
+  const video = required(document.querySelector('video'), 'video');
   video.playbackRate = 1.5;
   video.dispatchEvent(new Event('ratechange'));
   await vi.advanceTimersByTimeAsync(0);
@@ -637,9 +642,9 @@ it('keeps ready captions when the playback rate changes and plans at the new rat
 });
 
 it('keeps captions inside a fullscreen ancestor and restores native layers for video-only fullscreen', async () => {
-  const player = document.getElementById('player')!;
-  const layer = document.getElementById('layer')!;
-  const video = document.querySelector('video')!;
+  const player = required(document.getElementById('player'), '#player');
+  const layer = required(document.getElementById('layer'), '#layer');
+  const video = required(document.querySelector('video'), 'video');
   const fullscreen = document.createElement('div');
   player.replaceWith(fullscreen);
   fullscreen.append(player);

@@ -151,7 +151,7 @@ export function App() {
   const [showKey, setShowKey] = useState(false);
   const [connection, setConnection] = useState<ConnectionTest>({ kind: 'untested' });
   const dirty = ready && JSON.stringify(settings) !== JSON.stringify(saved);
-  const current = PAGES.find((item) => item.id === page)!;
+  const current = PAGES.find((item) => item.id === page) ?? PAGES[0];
   const fingerprint = JSON.stringify([settings.baseUrl, settings.apiKey, settings.model]);
   const testKind =
     connection.kind !== 'untested' && connection.fingerprint === fingerprint
@@ -351,7 +351,7 @@ export function App() {
       await permission;
       const result = await apiAction(kind, requestSettings);
       if (kind === 'models') {
-        const ids = result as string[];
+        const ids = Array.isArray(result) ? result : [];
         modelsVersion.current++;
         setModels(ids);
         setManualModel(false);

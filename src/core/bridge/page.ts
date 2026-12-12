@@ -26,21 +26,36 @@ export function servePageTimeline(channel: PlatformId, timeline: PageTimeline): 
   }
 
   window.addEventListener('message', (event: MessageEvent) => {
-    const data = event.data;
-    if (event.source !== window || event.origin !== location.origin) return;
-    if (data?.type === messages.stop && data.requestId === latest?.requestId) {
+    const data: unknown = event.data;
+    if (
+      event.source !== window ||
+      event.origin !== location.origin ||
+      !data ||
+      typeof data !== 'object' ||
+      !('type' in data)
+    )
+      return;
+    if (
+      data.type === messages.stop &&
+      'requestId' in data &&
+      data.requestId === latest?.requestId
+    ) {
       latest = undefined;
       cache.stop();
       return;
     }
     if (
-      data?.type !== messages.request ||
+      data.type !== messages.request ||
+      !('requestId' in data) ||
+      typeof data.requestId !== 'number' ||
       !Number.isSafeInteger(data.requestId) ||
+      !('videoId' in data) ||
       typeof data.videoId !== 'string' ||
       data.videoId !== timeline.videoId()
     )
       return;
-    latest = { requestId: data.requestId, revision: data.revision, videoId: data.videoId };
+    const revision = 'revision' in data ? data.revision : undefined;
+    latest = { requestId: data.requestId, revision, videoId: data.videoId };
     timeline.update({ videoId: data.videoId }, cache);
     publish();
   });

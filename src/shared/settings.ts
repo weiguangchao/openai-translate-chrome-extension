@@ -32,13 +32,11 @@ export type SettingsPatch = Partial<Omit<Settings, 'original' | 'translation'>> 
 
 export function settingsPatch(previous: Settings, next: Settings): SettingsPatch {
   const patch: SettingsPatch = {};
-  for (const key of Object.keys(next) as (keyof Settings)[]) {
+  for (const key of Object.keys(next).filter(isSettingKey)) {
     if (key === 'original' || key === 'translation') {
-      const style = Object.fromEntries(
-        Object.entries(next[key]).filter(
-          ([part, value]) => Reflect.get(previous[key], part) !== value,
-        ),
-      );
+      const style: Partial<SubtitleStyle> = {};
+      if (previous[key].color !== next[key].color) style.color = next[key].color;
+      if (previous[key].size !== next[key].size) style.size = next[key].size;
       if (Object.keys(style).length) patch[key] = style;
     } else if (previous[key] !== next[key]) Object.assign(patch, { [key]: next[key] });
   }
@@ -76,32 +74,52 @@ export const DEFAULT_SETTINGS: Settings = {
 };
 export const STORAGE_KEY = 'subline.settings.v1';
 export function normalizeSettings(value: unknown): Settings {
-  const input = value && typeof value === 'object' ? (value as Partial<Settings>) : {};
   const result = structuredClone(DEFAULT_SETTINGS);
-  for (const key of ['enabled', 'translationOnly', 'youtube', 'x'] as const)
-    if (typeof input[key] === 'boolean') result[key] = input[key];
-  for (const key of ['baseUrl', 'apiKey', 'model', 'providerConsent'] as const)
-    if (typeof input[key] === 'string') result[key] = input[key];
-  if (input.provider === 'microsoft')
+  if (!value || typeof value !== 'object') return result;
+  if ('enabled' in value && typeof value.enabled === 'boolean') result.enabled = value.enabled;
+  if ('translationOnly' in value && typeof value.translationOnly === 'boolean')
+    result.translationOnly = value.translationOnly;
+  if ('youtube' in value && typeof value.youtube === 'boolean') result.youtube = value.youtube;
+  if ('x' in value && typeof value.x === 'boolean') result.x = value.x;
+  if ('baseUrl' in value && typeof value.baseUrl === 'string') result.baseUrl = value.baseUrl;
+  if ('apiKey' in value && typeof value.apiKey === 'string') result.apiKey = value.apiKey;
+  if ('model' in value && typeof value.model === 'string') result.model = value.model;
+  if ('providerConsent' in value && typeof value.providerConsent === 'string')
+    result.providerConsent = value.providerConsent;
+  if ('provider' in value && value.provider === 'microsoft')
     result.providerConsent = result.providerConsent
       .split(',')
       .filter((origin) => origin !== MICROSOFT_ORIGIN)
       .join(',');
-  if (LANGUAGES.some((language) => language.value === input.targetLanguage))
-    result.targetLanguage = input.targetLanguage!;
-  if (isUiLanguage(input.uiLanguage)) result.uiLanguage = input.uiLanguage;
-  for (const key of ['original', 'translation'] as const) {
-    const style: unknown = input[key];
+  if (
+    'targetLanguage' in value &&
+    typeof value.targetLanguage === 'string' &&
+    LANGUAGES.some((language) => language.value === value.targetLanguage)
+  )
+    result.targetLanguage = value.targetLanguage;
+  if ('uiLanguage' in value && isUiLanguage(value.uiLanguage)) result.uiLanguage = value.uiLanguage;
+  for (const [key, style] of [
+    ['original', 'original' in value ? value.original : undefined],
+    ['translation', 'translation' in value ? value.translation : undefined],
+  ] as const) {
     if (!style || typeof style !== 'object') continue;
     if ('color' in style && typeof style.color === 'string' && /^#[\da-f]{6}$/i.test(style.color))
       result[key].color = style.color;
     if ('size' in style && typeof style.size === 'number' && Number.isFinite(style.size))
       result[key].size = Math.min(48, Math.max(12, Math.round(style.size)));
   }
-  if (Number.isFinite(input.backgroundOpacity))
-    result.backgroundOpacity = Math.min(90, Math.max(0, input.backgroundOpacity!));
-  if (Number.isFinite(input.subtitleGap))
-    result.subtitleGap = Math.min(24, Math.max(0, input.subtitleGap!));
+  if (
+    'backgroundOpacity' in value &&
+    typeof value.backgroundOpacity === 'number' &&
+    Number.isFinite(value.backgroundOpacity)
+  )
+    result.backgroundOpacity = Math.min(90, Math.max(0, value.backgroundOpacity));
+  if (
+    'subtitleGap' in value &&
+    typeof value.subtitleGap === 'number' &&
+    Number.isFinite(value.subtitleGap)
+  )
+    result.subtitleGap = Math.min(24, Math.max(0, value.subtitleGap));
   return result;
 }
 export function publicSettings(settings: Settings, translationRevision = ''): PublicSettings {
@@ -224,10 +242,14 @@ const SETTING_SCOPES: Record<keyof Settings, SettingScope> = {
   x: 'availability',
 };
 
+function isSettingKey(key: string): key is keyof Settings {
+  return key in SETTING_SCOPES;
+}
+
 function settingsIn(...scopes: SettingScope[]): (keyof Settings)[] {
-  return (Object.keys(SETTING_SCOPES) as (keyof Settings)[]).filter((key) =>
-    scopes.includes(SETTING_SCOPES[key]),
-  );
+  return Object.keys(SETTING_SCOPES)
+    .filter(isSettingKey)
+    .filter((key) => scopes.includes(SETTING_SCOPES[key]));
 }
 
 export type CaptionTranslationSettings = Settings & {

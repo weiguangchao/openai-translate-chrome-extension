@@ -5,16 +5,16 @@ import { authoredSubtitleCaptions } from './sentences';
 
 const cueTextCache = new WeakMap<TextTrackCue, { source: unknown; text: string }>();
 
+function isVttCue(cue: TextTrackCue): cue is VTTCue {
+  return 'getCueAsHTML' in cue && typeof cue.getCueAsHTML === 'function';
+}
+
 export function captionText(cue: TextTrackCue): string {
   const source = 'text' in cue ? cue.text : undefined;
   const cached = cueTextCache.get(cue);
   if (cached && cached.source === source) return cached.text;
   const text = (
-    'getCueAsHTML' in cue
-      ? ((cue as VTTCue).getCueAsHTML().textContent ?? '')
-      : 'text' in cue
-        ? String(cue.text)
-        : ''
+    isVttCue(cue) ? (cue.getCueAsHTML().textContent ?? '') : 'text' in cue ? String(cue.text) : ''
   ).trim();
   cueTextCache.set(cue, { source, text });
   return text;
@@ -52,15 +52,16 @@ export class NativeTimeline {
           text: captionText(cue),
         }))
       : null;
+    const previous = this.cues;
     if (
       !cues ||
-      !this.cues ||
-      cues.length !== this.cues.length ||
+      !previous ||
+      cues.length !== previous.length ||
       cues.some(
         (cue, i) =>
-          cue.startTime !== this.cues![i].startTime ||
-          cue.endTime !== this.cues![i].endTime ||
-          cue.text !== this.cues![i].text,
+          cue.startTime !== previous[i].startTime ||
+          cue.endTime !== previous[i].endTime ||
+          cue.text !== previous[i].text,
       )
     ) {
       this.cues = cues;

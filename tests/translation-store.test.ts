@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { TranslationStore } from '../src/extension/translation-store';
 import { sessionStorage } from './fixtures/extension-storage';
+import { required } from './fixtures/assert';
 
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => {
@@ -22,7 +23,7 @@ const entry = (
 it('writes eight arrived translations together and publishes them only after storage finishes', async () => {
   const session = sessionStorage(new Map([[order + 'microsoft', []]]));
   vi.stubGlobal('chrome', { storage: { session } });
-  const write = session.set.getMockImplementation()!;
+  const write = required(session.set.getMockImplementation(), 'session.set implementation');
   let finish!: () => void;
   const gate = new Promise<void>((resolve) => {
     finish = resolve;

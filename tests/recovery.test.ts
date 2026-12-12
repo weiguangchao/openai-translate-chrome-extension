@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { sessionStorage, extensionPermissions } from './fixtures/extension-storage';
 import { portPair } from './fixtures/ports';
+import { bodyText, fakeTab, parseJson, required } from './fixtures/assert';
 import { consentedSettings } from './fixtures/settings';
 import {
   MICROSOFT_ORIGIN,
@@ -40,7 +41,11 @@ beforeEach(async () => {
     vi.fn(
       (_url: string, init: RequestInit) =>
         new Promise<Response>((resolve) => {
-          pending.push({ texts: JSON.parse(init.body as string), resolve, signal: init.signal! });
+          const parsed = parseJson(bodyText(init));
+          const texts = Array.isArray(parsed)
+            ? parsed.filter((item): item is string => typeof item === 'string')
+            : [];
+          pending.push({ texts, resolve, signal: required(init.signal, 'fetch signal') });
         }),
     ),
   );
@@ -75,7 +80,7 @@ function connection(ports: RecoveryPorts, text = 'Current') {
       }),
     {
       id: 'extension',
-      tab: { id: 1 } as chrome.tabs.Tab,
+      tab: fakeTab({ id: 1 }),
       frameId: 0,
       documentId: 'document',
       url: 'https://www.youtube.com/watch?v=test',
@@ -288,7 +293,7 @@ it('does not enqueue fallback work after permission is lost during prefetch look
   );
   const session = sessionStorage();
   vi.stubGlobal('chrome', { storage: { session } });
-  const original = session.get.getMockImplementation()!;
+  const original = required(session.get.getMockImplementation(), 'session.get implementation');
   let unblock!: () => void;
   const gate = new Promise<void>((resolve) => {
     unblock = resolve;
@@ -335,7 +340,15 @@ it('uses the existing deadline to finish a sent subscription while storage is st
   vi.spyOn(chrome.storage.session, 'set').mockImplementation(async () => gate);
   answer(0);
   await flush();
-  expect(received.some((event) => (event as { type: string }).type === 'translation')).toBe(false);
+  expect(
+    received.some(
+      (event) =>
+        event !== null &&
+        typeof event === 'object' &&
+        'type' in event &&
+        event.type === 'translation',
+    ),
+  ).toBe(false);
   timeout.abort();
   await flush();
   expect(disconnected).toBe(true);
@@ -360,9 +373,7 @@ it('revokes host access synchronously and ignores an older permission result', a
   );
   const oldCheck = access.refresh();
   permissions.contains.mockResolvedValue(false);
-  const removed = permissions.onRemoved.addListener.mock.calls[0][0] as (
-    value: chrome.permissions.Permissions,
-  ) => void;
+  const removed = permissions.onRemoved.addListener.mock.calls[0][0];
   removed({ origins: [`${MICROSOFT_ORIGIN}/*`] });
   expect(access.allowed).toBe(false);
   expect(revoked).toHaveBeenCalledOnce();
@@ -378,9 +389,7 @@ it('does not cancel Microsoft work when an unrelated host permission is removed'
   const revoked = vi.fn();
   const access = new MicrosoftAccess(revoked);
   await access.refresh();
-  const removed = permissions.onRemoved.addListener.mock.calls[0][0] as (
-    value: chrome.permissions.Permissions,
-  ) => void;
+  const removed = permissions.onRemoved.addListener.mock.calls[0][0];
   removed({ origins: ['https://example.org/*'] });
   expect(access.allowed).toBe(true);
   expect(revoked).not.toHaveBeenCalled();

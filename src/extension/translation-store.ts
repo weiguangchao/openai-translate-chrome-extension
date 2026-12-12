@@ -106,7 +106,7 @@ export class TranslationStore {
     for (const entry of entries) {
       const orderKey = entry.temporary ? PREVIEW_KEYS : ORDER + entry.provider;
       orders.set(orderKey, [
-        ...orders.get(orderKey)!.filter((key) => key !== entry.key),
+        ...(orders.get(orderKey) ?? []).filter((key) => key !== entry.key),
         entry.key,
       ]);
       values[(entry.temporary ? PREVIEW : PREFIX) + entry.key] = entry.translation;

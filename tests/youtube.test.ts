@@ -3,6 +3,11 @@ import { CaptionController } from '../src/core/controller';
 import { createYoutubePlatform } from '../src/platforms/youtube/platform';
 import { DEFAULT_SETTINGS, publicSettings } from '../src/shared/settings';
 import { consentedSettings } from './fixtures/settings';
+import { required } from './fixtures/assert';
+
+function resourceEntry(name: string, startTime: number): PerformanceEntry {
+  return { name, startTime, duration: 0, entryType: 'resource', toJSON: () => ({}) };
+}
 
 beforeEach(() => {
   document.title = '(3) Test video - YouTube';
@@ -23,9 +28,27 @@ afterEach(() => {
 
 function prefetchTexts(sendMessage: { mock: { calls: unknown[][] } }): string[] {
   const snapshot = sendMessage.mock.calls
-    .map(([message]) => message as { type?: string; cues?: { text: string }[] })
-    .find((message) => message?.type === 'prefetch');
-  return snapshot?.cues?.map((cue) => cue.text) ?? [];
+    .map(([message]) => message)
+    .find(
+      (message) =>
+        message !== null &&
+        typeof message === 'object' &&
+        'type' in message &&
+        message.type === 'prefetch',
+    );
+  if (
+    !snapshot ||
+    typeof snapshot !== 'object' ||
+    !('cues' in snapshot) ||
+    !Array.isArray(snapshot.cues)
+  )
+    return [];
+  const cues: readonly unknown[] = snapshot.cues;
+  return cues.flatMap((cue) =>
+    cue && typeof cue === 'object' && 'text' in cue && typeof cue.text === 'string'
+      ? [cue.text]
+      : [],
+  );
 }
 
 function setup() {
@@ -34,23 +57,34 @@ function setup() {
   vi.setSystemTime(clockStart);
   vi.stubGlobal(
     'PerformanceObserver',
-    class {
+    class implements PerformanceObserver {
       constructor(callback: PerformanceObserverCallback) {
         resourceEntries = (entries) =>
-          callback({ getEntries: () => entries } as PerformanceObserverEntryList, this as never);
+          callback(
+            {
+              getEntries: () => entries,
+              getEntriesByName: () => [],
+              getEntriesByType: () => [],
+            },
+            this,
+          );
       }
       observe() {}
+      disconnect() {}
+      takeRecords(): PerformanceEntryList {
+        return [];
+      }
     },
   );
   document.body.innerHTML =
     '<div class="html5-video-player"><video></video><button class="ytp-subtitles-button" aria-pressed="true"></button><div class="ytp-caption-window-container"></div></div>';
-  const video = document.querySelector('video')!;
+  const video = required(document.querySelector('video'), 'video');
   Object.defineProperty(video, 'textTracks', { configurable: true, value: [] });
   Object.defineProperty(video, 'paused', { configurable: true, value: false });
   history.replaceState(null, '', '/watch?v=video-1');
-  const player = document.querySelector('.html5-video-player')!;
-  vi.spyOn(window, 'postMessage').mockImplementation((data) => {
-    const message = structuredClone(data);
+  const player = required(document.querySelector('.html5-video-player'), '.html5-video-player');
+  vi.spyOn(window, 'postMessage').mockImplementation((data: unknown) => {
+    const message: unknown = structuredClone(data);
     queueMicrotask(() =>
       window.dispatchEvent(
         new MessageEvent('message', {
@@ -78,9 +112,10 @@ function setup() {
   );
   vi.stubGlobal('chrome', { runtime: { id: 'extension-id', sendMessage } });
   const lines = () =>
-    document
-      .querySelector('[data-subline-overlay]')!
-      .shadowRoot!.querySelectorAll<HTMLElement>('.line');
+    required(
+      document.querySelector('[data-subline-overlay]')?.shadowRoot,
+      'overlay shadowRoot',
+    ).querySelectorAll<HTMLElement>('.line');
   return { video, player, sendMessage, lines };
 }
 
@@ -140,7 +175,7 @@ it.each([
   },
 ])('translates and displays complete $name', async (row) => {
   const { video, player, sendMessage, lines } = setup();
-  const selected = row.tracks.at(-1)!.vssId;
+  const selected = required(row.tracks.at(-1), 'selected track').vssId;
   Object.assign(player, {
     getOption: () => row.option,
     getPlayerResponse: () => ({
@@ -165,7 +200,10 @@ it.each([
     }),
   );
   vi.stubGlobal('fetch', fetch);
-  const layer = document.querySelector<HTMLElement>('.ytp-caption-window-container')!;
+  const layer = required(
+    document.querySelector<HTMLElement>('.ytp-caption-window-container'),
+    'caption container',
+  );
   layer.innerHTML = `<span class="ytp-caption-segment">${row.pageCaption}</span>`;
   await import('../src/platforms/youtube/page');
   controller = new CaptionController(
@@ -284,7 +322,7 @@ it('loads the selected YouTube track before playback, aligns rolling captions, a
   );
   await vi.advanceTimersByTimeAsync(0);
   expect(lines()[1].textContent).toBe('译文：New video.');
-  document.querySelector('button')!.setAttribute('aria-pressed', 'false');
+  required(document.querySelector('button'), 'button').setAttribute('aria-pressed', 'false');
   await vi.advanceTimersByTimeAsync(150);
   expect(lines()[1].hidden).toBe(true);
 });
@@ -311,10 +349,10 @@ it('uses the current video session to load source subtitles', async () => {
   });
   const request = (id: string, ei: string, pot: string, startedAt: number) =>
     resourceEntries([
-      {
-        name: `https://www.youtube.com/api/timedtext?v=${id}&ei=${ei}&lang=en&signature=signed-en&pot=${pot}&potc=1&c=WEB&cver=2&fmt=json3`,
-        startTime: startedAt,
-      } as PerformanceResourceTiming,
+      resourceEntry(
+        `https://www.youtube.com/api/timedtext?v=${id}&ei=${ei}&lang=en&signature=signed-en&pot=${pot}&potc=1&c=WEB&cver=2&fmt=json3`,
+        startedAt,
+      ),
     ]);
   vi.stubGlobal(
     'fetch',
@@ -480,7 +518,10 @@ it.each([
         },
       }),
     });
-    document.querySelector('.ytp-caption-window-container')!.innerHTML =
+    required(
+      document.querySelector('.ytp-caption-window-container'),
+      'caption container',
+    ).innerHTML =
       '<div class="caption-window"><span class="ytp-caption-segment">We are</span></div>';
     vi.stubGlobal(
       'fetch',
@@ -509,7 +550,10 @@ it.each([
         .filter(([message]) => message.type === 'translate')
         .map(([message]) => message.text),
     ).toEqual([]);
-    const root = document.querySelector<HTMLElement>('.ytp-caption-window-container')!;
+    const root = required(
+      document.querySelector<HTMLElement>('.ytp-caption-window-container'),
+      'caption container',
+    );
     expect(getComputedStyle(root).opacity).not.toBe('0');
     expect(controller.pageStatus).toBe(availableUrl ? 'source-error' : 'source-unavailable');
     expect(video.classList.contains('subline-native')).toBe(false);
@@ -518,10 +562,10 @@ it.each([
     await vi.advanceTimersByTimeAsync(450);
     expect(lines()[0].textContent).toBe('');
     expect(lines()[1].textContent).toBe('');
-    document.querySelector('button')!.setAttribute('aria-pressed', 'false');
+    required(document.querySelector('button'), 'button').setAttribute('aria-pressed', 'false');
     await vi.advanceTimersByTimeAsync(150);
     expect([...lines()].map((line) => line.hidden)).toEqual([true, true]);
-    document.querySelector('button')!.setAttribute('aria-pressed', 'true');
+    required(document.querySelector('button'), 'button').setAttribute('aria-pressed', 'true');
     await vi.advanceTimersByTimeAsync(1500);
     expect(lines()[0].textContent).toBe('');
     expect(fetch).toHaveBeenCalledTimes(availableUrl ? 1 : 0);
@@ -594,7 +638,7 @@ it('follows selected caption language changes without a settings update', async 
       },
     }),
   });
-  document.querySelector('.ytp-caption-window-container')!.innerHTML =
+  required(document.querySelector('.ytp-caption-window-container'), 'caption container').innerHTML =
     '<span class="ytp-caption-segment">现有中文字幕。</span>';
   const fetch = vi.fn(async (url: string) =>
     Response.json({
@@ -776,7 +820,11 @@ it('retains the downloaded track through ads and CC toggles and checks the selec
     expect(read).toHaveBeenCalledTimes(1);
     const hidden = (value: boolean) => {
       if (reason === 'ad') player.classList.toggle('ad-showing', value);
-      else document.querySelector('button')!.setAttribute('aria-pressed', String(!value));
+      else
+        required(document.querySelector('button'), 'button').setAttribute(
+          'aria-pressed',
+          String(!value),
+        );
     };
     hidden(true);
     sendMessage.mockClear();
@@ -851,21 +899,29 @@ it('distinguishes an unmatched selected track from missing metadata and no capti
   expect(controller.pageStatus).toBe('source-unavailable');
   expect([...lines()].every((line) => line.hidden)).toBe(true);
   expect(
-    getComputedStyle(document.querySelector('.ytp-caption-window-container')!).opacity,
+    getComputedStyle(
+      required(document.querySelector('.ytp-caption-window-container'), 'caption container'),
+    ).opacity,
   ).not.toBe('0');
   for (const captions of [{ playerCaptionsTracklistRenderer: { captionTracks: [] } }, undefined]) {
     response = { videoDetails: { videoId: 'video-1' }, captions };
     await vi.advanceTimersByTimeAsync(1100);
     expect(controller.pageStatus).toBe('waiting');
-    expect(getComputedStyle(document.querySelector('.ytp-caption-window-container')!).opacity).toBe(
-      '0',
-    );
+    expect(
+      getComputedStyle(
+        required(document.querySelector('.ytp-caption-window-container'), 'caption container'),
+      ).opacity,
+    ).toBe('0');
   }
 });
 
 it('returns to normal loading when an unavailable track receives a downloadable URL', async () => {
   const { player, lines, read } = recoverableTrack();
-  const track = { languageCode: 'en', vssId: '.en', baseUrl: undefined as string | undefined };
+  const track: { languageCode: string; vssId: string; baseUrl: string | undefined } = {
+    languageCode: 'en',
+    vssId: '.en',
+    baseUrl: undefined,
+  };
   Object.assign(player, {
     getPlayerResponse: () => ({
       videoDetails: { videoId: 'video-1' },
@@ -891,9 +947,11 @@ it('returns to normal loading when an unavailable track receives a downloadable 
   await vi.advanceTimersByTimeAsync(1100);
   expect(read).toHaveBeenCalledTimes(1);
   expect(controller.pageStatus).toBe('waiting');
-  expect(getComputedStyle(document.querySelector('.ytp-caption-window-container')!).opacity).toBe(
-    '0',
-  );
+  expect(
+    getComputedStyle(
+      required(document.querySelector('.ytp-caption-window-container'), 'caption container'),
+    ).opacity,
+  ).toBe('0');
   finish(
     Response.json({
       events: [{ tStartMs: 0, dDurationMs: 10000, segs: [{ utf8: 'Recovered source.' }] }],
@@ -946,10 +1004,10 @@ it('refreshes once for changed credentials and ignores repeated or obsolete reso
   expect(controller.pageStatus).toBe('source-error');
   const observe = (startTime: number, token = 'fresh') =>
     resourceEntries([
-      {
-        name: `https://www.youtube.com/api/timedtext?v=video-1&pot=${token}&fmt=json3`,
+      resourceEntry(
+        `https://www.youtube.com/api/timedtext?v=video-1&pot=${token}&fmt=json3`,
         startTime,
-      } as PerformanceEntry,
+      ),
     ]);
   observe(1);
   await vi.advanceTimersByTimeAsync(0);

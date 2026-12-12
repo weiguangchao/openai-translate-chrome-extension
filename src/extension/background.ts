@@ -140,6 +140,7 @@ async function contentRequest(
 }
 
 chrome.runtime.onMessage.addListener((message: unknown, sender, respond) => {
+  if (!message || typeof message !== 'object') return;
   const type = requestType(message);
   if (!type) return;
   const trusted =
@@ -150,7 +151,7 @@ chrome.runtime.onMessage.addListener((message: unknown, sender, respond) => {
     await ready;
     if (type === 'settings') return publicSettings(settings, translationRevision);
     if (trusted && (type === 'models' || type === 'test')) {
-      const draft = normalizeSettings((message as { settings?: unknown }).settings);
+      const draft = normalizeSettings('settings' in message ? message.settings : undefined);
       return type === 'models'
         ? fetchModels(draft)
         : translate(draft, 'The world is full of wonderful things.');
@@ -166,8 +167,8 @@ chrome.runtime.onMessage.addListener((message: unknown, sender, respond) => {
       );
     const consumer = `${sender.tab?.id}:${sender.frameId}`;
     if (type === 'trace')
-      return printTrace({ e: 'view', tab: consumer, ...readTraceRequest(message as object) });
-    return contentRequest(type, message as object, platform, consumer, sender.documentId);
+      return printTrace({ e: 'view', tab: consumer, ...readTraceRequest(message) });
+    return contentRequest(type, message, platform, consumer, sender.documentId);
   })().then(
     (result) => respond({ ok: true, data: result }),
     (error) =>
@@ -218,9 +219,9 @@ chrome.storage.onChanged.addListener((changes, area) => {
     const tabs = await chrome.tabs.query({ url: [...platformMatches] });
     if (sequence !== updateSequence) return;
     await Promise.allSettled(
-      tabs
-        .filter((tab) => tab.id !== undefined)
-        .map((tab) => chrome.tabs.sendMessage(tab.id!, update)),
+      tabs.flatMap((tab) =>
+        tab.id !== undefined ? [chrome.tabs.sendMessage(tab.id, update)] : [],
+      ),
     );
   })();
 });

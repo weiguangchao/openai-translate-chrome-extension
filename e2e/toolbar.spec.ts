@@ -14,8 +14,10 @@ for (const { platform, size, width } of [
           const controls = document.createElement('div');
           controls.innerHTML = fixture;
           document.body.append(controls);
-          const template = document.querySelector<HTMLTemplateElement>(`#${platform}-toolbar`)!;
-          document.querySelector('#player')!.append(template.content.cloneNode(true));
+          const template = document.querySelector<HTMLTemplateElement>(`#${platform}-toolbar`);
+          const target = document.querySelector('#player');
+          if (!template || !target) throw new Error('Missing toolbar fixture');
+          target.append(template.content.cloneNode(true));
         },
         { fixture, platform },
       );
@@ -33,12 +35,14 @@ for (const { platform, size, width } of [
         .toBe(true);
       const measurements = () =>
         logo.evaluate((host) => {
-          const native = host.parentElement!.querySelector('button')!;
-          const mark = host.shadowRoot!.querySelector('img')!.getBoundingClientRect();
+          const parent = host.parentElement;
+          const native = parent?.querySelector('button');
+          const mark = host.shadowRoot?.querySelector('img')?.getBoundingClientRect();
+          if (!parent || !native || !mark) throw new Error('Missing toolbar logo elements');
           const slot = host.getBoundingClientRect();
           const button = native.getBoundingClientRect();
           return {
-            first: host.parentElement!.firstElementChild === host,
+            first: parent.firstElementChild === host,
             size: mark.width,
             width: slot.width,
             center: slot.y + slot.height / 2,
@@ -101,7 +105,7 @@ for (const { platform, size, width } of [
       );
       await expect(logo).toBeVisible();
       await expect(logo).toHaveCount(1);
-      await p.page.evaluate(() => document.querySelector('.toolbar')!.remove());
+      await p.page.evaluate(() => document.querySelector('.toolbar')?.remove());
       await expect(logo).toHaveCount(0);
     });
   });

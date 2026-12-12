@@ -14,7 +14,15 @@ it('accepts a matching timeline and rejects replies with invalid request-id, ori
   const send = vi.spyOn(window, 'postMessage').mockImplementation(() => {});
   timeline = new BridgeTimeline('x', changed);
   timeline.read('video');
-  const request = send.mock.calls[0][0] as { requestId: number };
+  const sent: unknown = send.mock.calls[0][0];
+  if (
+    !sent ||
+    typeof sent !== 'object' ||
+    !('requestId' in sent) ||
+    typeof sent.requestId !== 'number'
+  )
+    throw new Error('Expected requestId in posted bridge message');
+  const request = { requestId: sent.requestId };
   const accepted = [{ startTime: 1, endTime: 3, text: 'Accepted caption.' }];
   const response = {
     type: 'subline:x-timeline-response',

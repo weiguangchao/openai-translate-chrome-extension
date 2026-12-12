@@ -61,7 +61,8 @@ export class RecoveryPorts {
     port.onDisconnect.addListener(() => this.close(record));
     port.onMessage.addListener((message: unknown) => {
       if (!this.current(record) || !message || typeof message !== 'object') return;
-      const { type, paused } = message as Record<string, unknown>;
+      const type = 'type' in message ? message.type : undefined;
+      const paused = 'paused' in message ? message.paused : undefined;
       if ((type !== 'state' && type !== 'sync-state') || typeof paused !== 'boolean') return;
       record.paused = paused;
       if (type === 'sync-state') record.synced = true;

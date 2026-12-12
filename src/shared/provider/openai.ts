@@ -142,8 +142,12 @@ export async function fetchModels(settings: Settings): Promise<string[]> {
     if (!(error instanceof ProviderHttpError) || ![404, 405].includes(error.status)) throw error;
     response = await request(settings, '/model');
   }
-  const object = response as { data?: unknown; models?: unknown } | null;
-  const items = Array.isArray(response) ? response : (object?.data ?? object?.models);
+  const items = Array.isArray(response)
+    ? response
+    : response && typeof response === 'object'
+      ? (('data' in response ? response.data : undefined) ??
+        ('models' in response ? response.models : undefined))
+      : undefined;
   if (!Array.isArray(items))
     throw new Error(
       t(
@@ -153,8 +157,15 @@ export async function fetchModels(settings: Settings): Promise<string[]> {
         'モデル一覧の形式に対応していません。Model ID を手動で入力してください。',
       ),
     );
-  const ids = items
-    .map((item) => (typeof item === 'string' ? item : item?.id))
+  const rawItems: readonly unknown[] = items;
+  const ids = rawItems
+    .map((item) =>
+      typeof item === 'string'
+        ? item
+        : item && typeof item === 'object' && 'id' in item
+          ? item.id
+          : undefined,
+    )
     .filter((id): id is string => typeof id === 'string' && id.trim().length > 0);
   if (!ids.length)
     throw new Error(
@@ -292,24 +303,24 @@ async function readModelText(response: Response, signal: AbortSignal): Promise<s
 function messageText(value: unknown): string {
   if (typeof value === 'string') return value;
   if (!Array.isArray(value)) return '';
-  return value
+  const parts: readonly unknown[] = value;
+  return parts
     .map((part) => {
       if (typeof part === 'string') return part;
       if (!part || typeof part !== 'object') return '';
-      const record = part as { type?: unknown; text?: unknown };
-      if (record.type === 'reasoning' || record.type === 'thinking') return '';
-      return typeof record.text === 'string' ? record.text : '';
+      const type = 'type' in part ? part.type : undefined;
+      if (type === 'reasoning' || type === 'thinking') return '';
+      return 'text' in part && typeof part.text === 'string' ? part.text : '';
     })
     .join('');
 }
 
 function choiceText(payload: unknown): string | null {
-  const message = (
-    payload as {
-      choices?: {
-        message?: { content?: unknown; reasoning_content?: unknown; reasoning?: unknown };
-      }[];
-    } | null
-  )?.choices?.[0]?.message;
-  return messageText(message?.content).trim() || null;
+  if (!payload || typeof payload !== 'object' || !('choices' in payload)) return null;
+  if (!Array.isArray(payload.choices)) return null;
+  const first: unknown = payload.choices[0];
+  if (!first || typeof first !== 'object' || !('message' in first)) return null;
+  const message = first.message;
+  if (!message || typeof message !== 'object' || !('content' in message)) return null;
+  return messageText(message.content).trim() || null;
 }

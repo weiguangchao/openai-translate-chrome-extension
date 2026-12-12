@@ -16,15 +16,16 @@ afterEach(() => {
 });
 
 function memoryStorage() {
-  const values: Record<string, unknown> = {};
+  const values = new Map<string, unknown>();
   const listener = vi.fn();
   vi.stubGlobal('chrome', {
     runtime: { id: 'extension-id' },
     storage: {
       local: {
-        get: vi.fn(async (key: string) => ({ [key]: values[key] })),
-        set: vi.fn(async (items: Record<string, unknown>) => {
-          Object.assign(values, items);
+        get: vi.fn(async (key: string): Promise<object> => ({ [key]: values.get(key) })),
+        set: vi.fn(async (items: object) => {
+          const entries: [string, unknown][] = Object.entries(items);
+          for (const [key, value] of entries) values.set(key, value);
           listener(items);
         }),
       },
@@ -111,7 +112,7 @@ describe('stored totals', () => {
       addTokenUsage({ input: 10, output: 20, cache: 30 }),
       addTokenUsage({ input: 100, output: 200, cache: 300 }),
     ]);
-    expect(values[TOKEN_USAGE_KEY]).toEqual({ input: 111, output: 222, cache: 333 });
+    expect(values.get(TOKEN_USAGE_KEY)).toEqual({ input: 111, output: 222, cache: 333 });
     await expect(loadTokenUsage()).resolves.toEqual({ input: 111, output: 222, cache: 333 });
   });
 
@@ -120,9 +121,9 @@ describe('stored totals', () => {
     await addTokenUsage({ input: 4, output: 5, cache: 6 });
     vi.mocked(chrome.storage.local.set).mockRejectedValueOnce(new Error('quota'));
     await expect(addTokenUsage({ input: 1, output: 1, cache: 1 })).resolves.toBeUndefined();
-    expect(values[TOKEN_USAGE_KEY]).toEqual({ input: 4, output: 5, cache: 6 });
+    expect(values.get(TOKEN_USAGE_KEY)).toEqual({ input: 4, output: 5, cache: 6 });
     await addTokenUsage({ input: 2, output: 0, cache: 0 });
-    expect(values[TOKEN_USAGE_KEY]).toEqual({ input: 6, output: 5, cache: 6 });
+    expect(values.get(TOKEN_USAGE_KEY)).toEqual({ input: 6, output: 5, cache: 6 });
 
     vi.mocked(chrome.storage.local.set).mockClear();
     vi.mocked(chrome.storage.local.get).mockRejectedValueOnce(new Error('unavailable'));

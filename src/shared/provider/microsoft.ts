@@ -75,8 +75,9 @@ export async function translateCaptionBatch(
     const payload = await readProviderJson(response, deadline);
     signal?.throwIfAborted();
     if (!Array.isArray(payload) || payload.length !== texts.length) return null;
+    const items: readonly unknown[] = payload;
     const translations: string[] = [];
-    for (const item of payload) {
+    for (const item of items) {
       if (!item || typeof item !== 'object' || !('translations' in item)) return null;
       const entries: unknown = item.translations;
       if (!Array.isArray(entries) || entries.length !== 1) return null;

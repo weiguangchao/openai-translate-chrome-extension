@@ -32,6 +32,10 @@ export function failureText(failure: TranslateFailure): string {
     case 'http':
     case 'error':
       return failure.message;
+    default: {
+      const _exhaustive: never = failure;
+      return _exhaustive;
+    }
   }
 }
 

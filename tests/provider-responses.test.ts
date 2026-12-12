@@ -99,13 +99,30 @@ it('translates eight independent captions in one request and maps out-of-order i
     translations,
   );
   expect(fetch).toHaveBeenCalledTimes(1);
-  const body = JSON.parse(String(fetch.mock.calls[0][1].body));
-  expect(body.messages[1].content).toBe(
-    'Translate to Simplified Chinese:\n\n' +
+  const rawBody: unknown = JSON.parse(String(fetch.mock.calls[0][1].body));
+  if (
+    !rawBody ||
+    typeof rawBody !== 'object' ||
+    !('messages' in rawBody) ||
+    !Array.isArray(rawBody.messages)
+  )
+    throw new Error('Expected messages array');
+  const messages: readonly unknown[] = rawBody.messages;
+  const first = messages[0];
+  if (
+    !first ||
+    typeof first !== 'object' ||
+    !('content' in first) ||
+    typeof first.content !== 'string'
+  )
+    throw new Error('Expected system message');
+  expect(first.content).toContain('[[source_end]]');
+  expect(messages[1]).toMatchObject({
+    content:
+      'Translate to Simplified Chinese:\n\n' +
       sources.map((text, index) => `[[p${index}]]\n${text}`).join('\n') +
       '\n[[source_end]]',
-  );
-  expect(body.messages[0].content).toContain('[[source_end]]');
+  });
   expect(published.mock.calls).toEqual(translations.map((text, index) => [index, text]));
 });
 

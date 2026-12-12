@@ -34,19 +34,25 @@ export function printTrace(event: TraceEvent): void {
   console.debug(TRACE_PREFIX + JSON.stringify(event));
 }
 
-const finite = (value: unknown): value is number =>
+const isFiniteNonNegative = (value: unknown): value is number =>
   typeof value === 'number' && Number.isFinite(value) && value >= 0;
 
 export function readTraceRequest(message: object): TraceEvent {
-  const { run, time, paused, seeking, state, cue, start, end, segment, text } = message as Record<
-    string,
-    unknown
-  >;
+  const run = 'run' in message ? message.run : undefined;
+  const time = 'time' in message ? message.time : undefined;
+  const paused = 'paused' in message ? message.paused : undefined;
+  const seeking = 'seeking' in message ? message.seeking : undefined;
+  const state = 'state' in message ? message.state : undefined;
+  const cue = 'cue' in message ? message.cue : undefined;
+  const start = 'start' in message ? message.start : undefined;
+  const end = 'end' in message ? message.end : undefined;
+  const segment = 'segment' in message ? message.segment : undefined;
+  const text = 'text' in message ? message.text : undefined;
   if (
     typeof run !== 'string' ||
     !run ||
     run.length > 64 ||
-    !finite(time) ||
+    !isFiniteNonNegative(time) ||
     typeof paused !== 'boolean' ||
     typeof seeking !== 'boolean' ||
     typeof state !== 'string' ||
@@ -56,10 +62,11 @@ export function readTraceRequest(message: object): TraceEvent {
       t('调试事件无效。', 'Invalid debug event.', '偵錯事件無效。', 'デバッグイベントが無効です。'),
     );
   const event: TraceEvent = { run, t: time, state, paused, seeking };
-  if (Number.isSafeInteger(cue) && (cue as number) >= 0) event.cue = cue as number;
-  if (finite(start)) event.start = start;
-  if (finite(end)) event.end = end;
-  if (Number.isSafeInteger(segment) && (segment as number) >= 0) event.seg = segment as number;
+  if (typeof cue === 'number' && Number.isSafeInteger(cue) && cue >= 0) event.cue = cue;
+  if (isFiniteNonNegative(start)) event.start = start;
+  if (isFiniteNonNegative(end)) event.end = end;
+  if (typeof segment === 'number' && Number.isSafeInteger(segment) && segment >= 0)
+    event.seg = segment;
   if (typeof text === 'string' && text) event.text = text.slice(0, TRACE_TEXT_LIMIT);
   if ('language' in message && typeof message.language === 'string') {
     const language = supportedLanguage(message.language);

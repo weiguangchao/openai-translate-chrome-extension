@@ -1,4 +1,5 @@
 import { sessionStorage } from './fixtures/extension-storage';
+import { required } from './fixtures/assert';
 import { packedCues, prefetchItems } from './fixtures/provider';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import {
@@ -33,7 +34,11 @@ function pendingProvider() {
   const fetch = vi.fn(
     (_url: string, init: RequestInit) =>
       new Promise<Response>((resolve) =>
-        requests.push({ texts: requestedTexts(init), signal: init.signal!, resolve }),
+        requests.push({
+          texts: requestedTexts(init),
+          signal: required(init.signal, 'fetch signal'),
+          resolve,
+        }),
       ),
   );
   vi.stubGlobal('fetch', fetch);
@@ -365,7 +370,7 @@ it('reuses whole in-flight batches and keeps the send budget through single, ste
       'fetch',
       vi.fn((_url: string, init: RequestInit) => {
         const texts = requestedTexts(init);
-        sends.push({ at: Date.now(), texts, signal: init.signal! });
+        sends.push({ at: Date.now(), texts, signal: required(init.signal, 'fetch signal') });
         return new Promise<Response>((resolve) =>
           setTimeout(() => resolve(providerReply(texts, (text) => `${text} 译文`)), 2500),
         );
@@ -395,7 +400,7 @@ it('reuses whole in-flight batches and keeps the send budget through single, ste
     }
     await vi.advanceTimersByTimeAsync(6000);
     const texts = sends.flatMap((send) => send.texts);
-    expect(texts).toContain(`Cue ${Math.floor(jumps.at(-1)! / 3)}`);
+    expect(texts).toContain(`Cue ${Math.floor(required(jumps.at(-1), 'last jump') / 3)}`);
     expect(texts.length).toBe(new Set(texts).size);
     expect(sends.every((send) => !send.signal.aborted)).toBe(true);
     for (const { at } of sends)
@@ -772,7 +777,10 @@ it('traces each batch by tab without its keys, texts or error messages, excludin
   expect(delayed.batches()).toEqual([['A'], ['B'], ['C']]);
   await vi.advanceTimersByTimeAsync(providerSendWindowMs);
   expect(delayed.batches()).toEqual([['A'], ['B'], ['C'], ['Delayed']]);
-  const measuredBatch = events.find((event) => event.e === 'batch' && event.tab === 'measured')!;
+  const measuredBatch = required(
+    events.find((event) => event.e === 'batch' && event.tab === 'measured'),
+    'measured batch event',
+  );
   expect(events).toContainEqual({ e: 'sent', id: measuredBatch.id });
   expect(Date.now() - created).toBe(providerSendWindowMs);
   await vi.advanceTimersByTimeAsync(250);
@@ -793,7 +801,10 @@ it('reads session storage for every lookup and replay, including after a worker 
   vi.stubGlobal('chrome', { storage: { session } });
   const queue = new TranslationQueue();
   await expect(queue.request('tab', settings, 'One')).resolves.toBe('One 译文');
-  const key = [...session.stored.keys()].find((key) => key.startsWith('subline.translation.v3:'))!;
+  const key = required(
+    [...session.stored.keys()].find((key) => key.startsWith('subline.translation.v3:')),
+    'translation session key',
+  );
   session.stored.set(key, '会话中的新译文');
   await expect(queue.lookup(settings, 'One')).resolves.toBe('会话中的新译文');
   await expect(queue.request('tab', settings, 'One')).resolves.toBe('会话中的新译文');
@@ -840,7 +851,7 @@ it('drops requests and prefetches cancelled by hold, release, or reset during a 
       const { fetch } = pendingProvider();
       const session = sessionStorage();
       vi.stubGlobal('chrome', { storage: { session } });
-      const read = session.get.getMockImplementation()!;
+      const read = required(session.get.getMockImplementation(), 'session.get implementation');
       let resume!: () => void;
       const blocked = new Promise<void>((resolve) => {
         resume = resolve;
@@ -885,7 +896,7 @@ it('ignores a stale session lookup after a newer prefetch window arrives', async
   const { batches, reply } = pendingProvider();
   const session = sessionStorage();
   vi.stubGlobal('chrome', { storage: { session } });
-  const read = session.get.getMockImplementation()!;
+  const read = required(session.get.getMockImplementation(), 'session.get implementation');
   let resume!: () => void;
   const blocked = new Promise<void>((resolve) => {
     resume = resolve;

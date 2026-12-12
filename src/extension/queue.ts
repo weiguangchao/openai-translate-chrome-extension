@@ -512,7 +512,12 @@ export class TranslationQueue {
       cues: remaining.map(({ cue }) => cue),
       samples: this.samples,
     });
-    const neededKeys = needed.flatMap((pack) => pack.cues.map((cue) => keyByCue.get(cue)!));
+    const neededKeys = needed.flatMap((pack) =>
+      pack.cues.flatMap((cue) => {
+        const key = keyByCue.get(cue);
+        return key !== undefined ? [key] : [];
+      }),
+    );
     const entry = this.catchUp.get(consumer);
     if (entry) {
       for (const key of entry.target) {

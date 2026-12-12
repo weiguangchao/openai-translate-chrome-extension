@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { apiKey, source, translation, withPlayer, settledTranslations } from './harness';
+import { apiKey, required, source, translation, withPlayer, settledTranslations } from './harness';
 
 test('youtube: provider errors render yellow subtitle error styling and recover once fixed', async ({}, info) => {
   await withPlayer(
@@ -8,7 +8,10 @@ test('youtube: provider errors render yellow subtitle error styling and recover 
     async (p) => {
       await p.play();
       await expect.poll(() => p.posts.length).toBeGreaterThan(0);
-      const post = p.posts.find((post) => post.inputs.some((input) => input.text === source))!;
+      const post = required(
+        p.posts.find((post) => post.inputs.some((input) => input.text === source)),
+        'provider post',
+      );
       post.released = true;
       post.status = 500;
       await post.route.fulfill({
@@ -49,7 +52,7 @@ test('youtube: provider errors render yellow subtitle error styling and recover 
       await expect(p.translated).toHaveCSS('color', 'rgb(255, 204, 0)');
       await expect(p.translated).toHaveCSS('font-size', '32px');
       await expect(p.original).toBeHidden();
-      expect(p.posts.at(-1)!.status).toBe(401);
+      expect(required(p.posts.at(-1), 'last post').status).toBe(401);
 
       const beforeFix = p.posts.length;
       await p.settings({ apiKey });

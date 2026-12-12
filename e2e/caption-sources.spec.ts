@@ -12,6 +12,7 @@ import {
   traditionalTranslation,
   nextSource,
   nextTranslation,
+  required,
   source,
   translation,
   withPlayer,
@@ -120,9 +121,9 @@ test('x: Japanese and unpunctuated Chinese captions stay segmented near current 
     await p.page.evaluate(() => window.fixture.select('ja', 'asr'));
     await p.seek(7);
     await expect(p.original).toHaveText('なんか男の子の部屋なんて来たことないからさ触るなよぉ!!');
-    expect(subtitleDisplayLength((await p.original.textContent())!)).toBeLessThanOrEqual(
-      captionDisplayLimit,
-    );
+    expect(
+      subtitleDisplayLength(required(await p.original.textContent(), 'original text')),
+    ).toBeLessThanOrEqual(captionDisplayLimit);
     await p.seek(31);
     await expect(p.original).toContainText('小五郎ちゃん');
     await expect(p.original).not.toContainText('触るなよぉ!!');
@@ -186,7 +187,7 @@ test('youtube: a late response cannot overwrite a new SPA video', async ({}, inf
       const before = (await p.frames()).length;
       await p.page.evaluate(() => window.fixture.switchVideo('second'));
       await expect.poll(() => p.posts.length).toBe(openingCount + 1);
-      expect(p.posts.at(-1)!.inputs.map((i) => i.text)).toEqual([nextSource]);
+      expect(required(p.posts.at(-1), 'last post').inputs.map((i) => i.text)).toEqual([nextSource]);
       await expect(p.original).toBeHidden();
       await p.release(openingCount);
       await p.pair(nextSource, nextTranslation);
@@ -220,7 +221,7 @@ test('youtube: fullscreen, disable and extension reload restore native captions'
     await expect
       .poll(() => p.page.evaluate(() => document.fullscreenElement?.localName))
       .toBe('html');
-    const video = (await p.page.locator('video').boundingBox())!;
+    const video = required(await p.page.locator('video').boundingBox(), 'video box');
     const viewport = await p.page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
     expect(video).toEqual({ x: 0, y: 0, ...viewport });
     const placement = await p.page.evaluate(async () => {
@@ -229,7 +230,9 @@ test('youtube: fullscreen, disable and extension reload restore native captions'
       const end = performance.now() + 300;
       while (performance.now() < end) {
         await new Promise(requestAnimationFrame);
-        const area = document.querySelector('video')!.getBoundingClientRect();
+        const videoElement = document.querySelector('video');
+        if (!videoElement) throw new Error('Missing video element');
+        const area = videoElement.getBoundingClientRect();
         const host = document.querySelector('[data-subline-overlay]');
         for (const line of host?.shadowRoot?.querySelectorAll<HTMLElement>('.line') ?? []) {
           if (line.hidden) continue;
@@ -267,9 +270,13 @@ test('youtube: fullscreen, disable and extension reload restore native captions'
     }).toPass({ timeout: 8000 });
     await expect
       .poll(() =>
-        p.settingsPage.evaluate(
-          async () => (await chrome.runtime.sendMessage({ type: 'settings' })).data.configured,
-        ),
+        p.settingsPage.evaluate(async () => {
+          const reply = await chrome.runtime.sendMessage<
+            { type: 'settings' },
+            { ok: boolean; data?: { configured?: boolean } } | undefined
+          >({ type: 'settings' });
+          return reply?.data?.configured;
+        }),
       )
       .toBe(true);
     await p.page.reload();
@@ -305,11 +312,20 @@ test('youtube: failed downloads and unavailable tracks restore website captions 
     );
     await p.page.unroute('**/api/timedtext*');
     await p.page.evaluate(() => {
-      const player = document.querySelector('.html5-video-player') as HTMLElement & {
+      interface PlayerWithResponse extends HTMLElement {
         getPlayerResponse(): {
           captions: { playerCaptionsTracklistRenderer: { captionTracks: { baseUrl?: string }[] } };
         };
-      };
+      }
+      function isPlayerWithResponse(node: Element | null): node is PlayerWithResponse {
+        return (
+          node instanceof HTMLElement &&
+          'getPlayerResponse' in node &&
+          typeof node.getPlayerResponse === 'function'
+        );
+      }
+      const player = document.querySelector('.html5-video-player');
+      if (!isPlayerWithResponse(player)) throw new Error('Missing YouTube player');
       const read = player.getPlayerResponse.bind(player);
       player.getPlayerResponse = () => {
         const response = read();
@@ -336,7 +352,9 @@ test('youtube: failed downloads and unavailable tracks restore website captions 
       await route.fallback();
     });
     await p.page.evaluate(() => {
-      (document.querySelector('.html5-video-player') as HTMLElement).dataset.hideUrls = 'true';
+      const player = document.querySelector<HTMLElement>('.html5-video-player');
+      if (!player) throw new Error('Missing YouTube player');
+      player.dataset.hideUrls = 'true';
       window.fixture.select('ja', 'asr');
     });
     await expectNativeHidden(p, false);
@@ -344,7 +362,9 @@ test('youtube: failed downloads and unavailable tracks restore website captions 
     await p.settingsPage.reload();
     await expect(p.settingsPage.locator('[data-status="source-unavailable"]')).toBeVisible();
     await p.page.evaluate(() => {
-      delete (document.querySelector('.html5-video-player') as HTMLElement).dataset.hideUrls;
+      const player = document.querySelector<HTMLElement>('.html5-video-player');
+      if (!player) throw new Error('Missing YouTube player');
+      delete player.dataset.hideUrls;
     });
     await expect.poll(() => started).toBe(true);
     await expectNativeHidden(p, true);
@@ -364,7 +384,8 @@ test('youtube: advertisements and CC toggles retain source and pick up track cha
     const downloaded = p.downloads.length;
     for (const reason of ['ad', 'cc']) {
       await p.page.evaluate((reason) => {
-        const player = document.querySelector('.html5-video-player')!;
+        const player = document.querySelector('.html5-video-player');
+        if (!player) throw new Error('Missing YouTube player');
         if (reason === 'ad') player.classList.add('ad-showing');
         else {
           const button = document.createElement('button');
@@ -377,24 +398,25 @@ test('youtube: advertisements and CC toggles retain source and pick up track cha
       await p.page.waitForTimeout(800);
       expect(p.downloads).toHaveLength(downloaded);
       await p.page.evaluate((reason) => {
-        const player = document.querySelector('.html5-video-player')!;
+        const player = document.querySelector('.html5-video-player');
+        if (!player) throw new Error('Missing YouTube player');
         if (reason === 'ad') player.classList.remove('ad-showing');
-        else player.querySelector('.ytp-subtitles-button')!.remove();
+        else player.querySelector('.ytp-subtitles-button')?.remove();
       }, reason);
       await p.pair(source, translation);
       expect(p.downloads).toHaveLength(downloaded);
     }
 
     await p.page.evaluate(() => {
-      document.querySelector('.html5-video-player')!.classList.add('ad-showing');
+      document.querySelector('.html5-video-player')?.classList.add('ad-showing');
       window.fixture.select('ja', 'asr');
     });
     await expect(p.translated).toBeHidden();
     await p.page.waitForTimeout(800);
     const before = (await p.frames()).length;
     await p.page.evaluate(() => {
-      document.querySelector('.html5-video-player')!.classList.remove('ad-showing');
-      document.querySelector('video')!.dispatchEvent(new Event('timeupdate'));
+      document.querySelector('.html5-video-player')?.classList.remove('ad-showing');
+      document.querySelector('video')?.dispatchEvent(new Event('timeupdate'));
     });
     await p.play();
     await p.pair(japaneseSource, japaneseTranslation);

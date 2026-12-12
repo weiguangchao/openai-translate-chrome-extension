@@ -8,7 +8,9 @@ export interface SubtitleFile {
 function timestamp(value: string): number {
   if (!/^(?:\d{2,}:)?\d{2}:\d{2}\.\d{3}$/.test(value)) return NaN;
   const parts = value.split(':').map(Number);
-  if (parts.at(-1)! >= 60 || parts.at(-2)! >= 60) return NaN;
+  const seconds = parts.at(-1);
+  const minutes = parts.at(-2);
+  if (seconds === undefined || minutes === undefined || seconds >= 60 || minutes >= 60) return NaN;
   return parts.reduce((total, part) => total * 60 + part, 0);
 }
 
@@ -28,12 +30,16 @@ export function parseWebVtt(value: string, offset = 0): TimedCue[] {
       .slice(index + 1)
       .join('\n')
       .replace(/<[^>]*>/g, '');
+    const entities: Record<string, string> = {
+      amp: '&',
+      lt: '<',
+      gt: '>',
+      nbsp: ' ',
+      lrm: '\u200e',
+      rlm: '\u200f',
+    };
     const text = raw
-      .replace(
-        /&(amp|lt|gt|nbsp|lrm|rlm);/g,
-        (_, entity: string) =>
-          ({ amp: '&', lt: '<', gt: '>', nbsp: ' ', lrm: '\u200e', rlm: '\u200f' })[entity]!,
-      )
+      .replace(/&(amp|lt|gt|nbsp|lrm|rlm);/g, (match, entity: string) => entities[entity] ?? match)
       .trim();
     if (
       Number.isFinite(startTime) &&

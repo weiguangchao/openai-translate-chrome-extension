@@ -3,13 +3,21 @@ import { createTestPlatform } from './fixtures/platform';
 import { publicSettings } from '../src/shared/settings';
 import { consentedSettings } from './fixtures/settings';
 import { createChromeEvent } from './fixtures/chrome-event';
+import { required } from './fixtures/assert';
+
+type MessageListener = (message: unknown) => void;
+type ConnectListener = (port: {
+  name: string;
+  postMessage: ReturnType<typeof vi.fn>;
+  onDisconnect: ReturnType<typeof createChromeEvent<[]>>;
+}) => void;
 
 const settings = publicSettings({ ...consentedSettings, apiKey: 'key', model: 'model' });
 let runtime: {
   id: string | undefined;
   sendMessage: Mock<(message: { type: string }) => Promise<unknown>>;
-  onMessage: { addListener: ReturnType<typeof vi.fn> };
-  onConnect: { addListener: ReturnType<typeof vi.fn> };
+  onMessage: { addListener: Mock<(listener: MessageListener) => void> };
+  onConnect: { addListener: Mock<(listener: ConnectListener) => void> };
 };
 
 beforeEach(() => {
@@ -57,7 +65,7 @@ it.each(['initial', 'restore'])(
   'handles synchronous invalidation during %s settings loading and starts again only in a fresh content script',
   async (stage) => {
     let invalidated = stage === 'initial';
-    const send = runtime.sendMessage.getMockImplementation()!;
+    const send = required(runtime.sendMessage.getMockImplementation(), 'sendMessage');
     runtime.sendMessage.mockImplementation((message) => {
       if (invalidated) throw new Error('Extension context invalidated.');
       return send(message);
@@ -90,7 +98,7 @@ it.each(['initial', 'restore'])(
 
 it('discards settings replies from before pagehide and loads current settings on browser history restoration', async () => {
   const replies: ((value: unknown) => void)[] = [];
-  const send = runtime.sendMessage.getMockImplementation()!;
+  const send = required(runtime.sendMessage.getMockImplementation(), 'sendMessage');
   runtime.sendMessage.mockImplementation((message) =>
     message.type === 'settings' ? new Promise((resolve) => replies.push(resolve)) : send(message),
   );
@@ -106,9 +114,12 @@ it('discards settings replies from before pagehide and loads current settings on
   replies[1]({ ok: true, data: settings });
   await vi.advanceTimersByTimeAsync(450);
   expect(translated()).toBe('第一句译文');
-  const original = document
-    .querySelector('[data-subline-overlay]')!
-    .shadowRoot!.querySelector<HTMLElement>('.original')!;
+  const original = required(
+    document
+      .querySelector('[data-subline-overlay]')
+      ?.shadowRoot?.querySelector<HTMLElement>('.original'),
+    '.original',
+  );
   expect(original.style.fontSize).toBe('clamp(14px, 3.4375cqw, 22px)');
 });
 
@@ -145,7 +156,7 @@ it('streams the displayed caption state while the popup stays connected', async 
 });
 
 it('shows video-page text in the interface language from settings', async () => {
-  const send = runtime.sendMessage.getMockImplementation()!;
+  const send = required(runtime.sendMessage.getMockImplementation(), 'sendMessage');
   runtime.sendMessage.mockImplementation((message) =>
     message.type === 'settings'
       ? Promise.resolve({ ok: true, data: { ...settings, uiLanguage: 'ja' } })

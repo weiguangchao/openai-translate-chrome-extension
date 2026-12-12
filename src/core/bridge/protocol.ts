@@ -1,5 +1,5 @@
 import type { PlatformId } from '../../shared/platforms';
-import { copyCues, validCues, type TimedCue } from '../cues';
+import { copyCues, isValidCues, type TimedCue } from '../cues';
 
 export type SourceMode = 'checking' | 'model';
 export type SourceFailure = 'download' | 'unavailable';
@@ -25,20 +25,24 @@ export function bridgeMessages(channel: PlatformId) {
 }
 
 export function readTimelineState(value: unknown): TimelineState | null {
-  const state = value as Partial<Record<keyof TimelineState, unknown>> | null;
+  if (!value || typeof value !== 'object') return null;
+  const mode = 'mode' in value ? value.mode : undefined;
+  const source = 'source' in value ? value.source : undefined;
+  const sourceId = 'sourceId' in value ? value.sourceId : undefined;
+  const language = 'language' in value ? value.language : undefined;
+  const failure = 'failure' in value ? value.failure : undefined;
   if (
-    !state ||
-    (state.mode !== 'checking' && state.mode !== 'model') ||
-    (state.source !== null && !validCues(state.source)) ||
-    (state.language !== null && typeof state.language !== 'string') ||
-    (state.failure !== undefined && state.failure !== 'download' && state.failure !== 'unavailable')
+    (mode !== 'checking' && mode !== 'model') ||
+    (source !== null && !isValidCues(source)) ||
+    (language !== null && typeof language !== 'string') ||
+    (failure !== undefined && failure !== 'download' && failure !== 'unavailable')
   )
     return null;
   return {
-    mode: state.mode,
-    source: state.source === null ? null : copyCues(state.source),
-    sourceId: typeof state.sourceId === 'string' ? state.sourceId : undefined,
-    language: state.language,
-    failure: state.failure,
+    mode,
+    source: source === null ? null : copyCues(source),
+    sourceId: typeof sourceId === 'string' ? sourceId : undefined,
+    language,
+    failure,
   };
 }

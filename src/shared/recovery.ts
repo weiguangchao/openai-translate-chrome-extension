@@ -16,7 +16,8 @@ export type RecoveryEvent =
 export function recoveryRequest(name: string): RecoveryRequest {
   const value: unknown = JSON.parse(name.slice(RECOVERY_PORT.length));
   if (!value || typeof value !== 'object') throw new Error('Invalid recovery request');
-  const { paused, revision } = value as Record<string, unknown>;
+  const paused = 'paused' in value ? value.paused : undefined;
+  const revision = 'revision' in value ? value.revision : undefined;
   if (typeof paused !== 'boolean' || typeof revision !== 'string')
     throw new Error('Invalid recovery state');
   return { ...readTranslateRequest(value), paused, revision };
@@ -24,7 +25,7 @@ export function recoveryRequest(name: string): RecoveryRequest {
 
 export function recoveryEvent(value: unknown): RecoveryEvent | null {
   if (!value || typeof value !== 'object') return null;
-  const { type } = value as Record<string, unknown>;
+  const type = 'type' in value ? value.type : undefined;
   if (type === 'sync' || type === 'sent' || type === 'ended') return { type };
   const translated = readTranslatedCaption(value);
   return type === 'translation' && translated !== null

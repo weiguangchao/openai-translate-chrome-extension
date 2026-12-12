@@ -2,6 +2,7 @@ import { sessionStorage } from './fixtures/extension-storage';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { DEFAULT_SETTINGS, type CaptionTranslationSettings } from '../src/shared/settings';
 import { prefetchItems, providerReply, requestedTexts } from './fixtures/provider';
+import { required } from './fixtures/assert';
 import {
   providerSendWindowMs,
   providerTimeoutMs,
@@ -112,7 +113,7 @@ it('starts each provider deadline only when its HTTP request is sent', async () 
   const fetch = vi.fn(
     (_url: string, init: RequestInit) =>
       new Promise<Response>((_resolve, reject) => {
-        const signal = init.signal!;
+        const signal = required(init.signal, 'fetch signal');
         sends.push({ text: requestedTexts(init)[0], at: Date.now(), signal });
         signal.addEventListener('abort', () => reject(signal.reason), { once: true });
       }),
@@ -209,7 +210,8 @@ it('keeps a rate slot for every POST that was sent, even when it is aborted late
       (_url: string, init: RequestInit) =>
         new Promise<Response>((_resolve, reject) => {
           sends.push(Date.now());
-          init.signal!.addEventListener('abort', () => reject(init.signal!.reason), {
+          const signal = required(init.signal, 'fetch signal');
+          signal.addEventListener('abort', () => reject(signal.reason), {
             once: true,
           });
         }),

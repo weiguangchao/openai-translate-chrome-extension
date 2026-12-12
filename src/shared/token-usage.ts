@@ -23,41 +23,50 @@ function definedCount(values: unknown[]): number {
   return 0;
 }
 
-function usageDetails(usage: Record<string, unknown>): Record<string, unknown> {
-  const details = usage.prompt_tokens_details ?? usage.input_tokens_details;
-  return details && typeof details === 'object' ? (details as Record<string, unknown>) : {};
+function usageDetails(usage: object): object | null {
+  const details =
+    ('prompt_tokens_details' in usage ? usage.prompt_tokens_details : undefined) ??
+    ('input_tokens_details' in usage ? usage.input_tokens_details : undefined);
+  return details && typeof details === 'object' ? details : null;
 }
 
 export function normalizeTokenUsage(value: unknown): TokenUsage {
-  const record = value && typeof value === 'object' ? (value as Record<string, unknown>) : {};
+  if (!value || typeof value !== 'object') return { input: 0, output: 0, cache: 0 };
   return {
-    input: positiveCount(record.input),
-    output: positiveCount(record.output),
-    cache: positiveCount(record.cache),
+    input: positiveCount('input' in value ? value.input : undefined),
+    output: positiveCount('output' in value ? value.output : undefined),
+    cache: positiveCount('cache' in value ? value.cache : undefined),
   };
 }
 
 export function readProviderUsage(payload: unknown): TokenUsage | null {
   const usage =
-    payload && typeof payload === 'object' ? (payload as { usage?: unknown }).usage : undefined;
+    payload && typeof payload === 'object' && 'usage' in payload ? payload.usage : undefined;
   if (!usage || typeof usage !== 'object') return null;
-  const record = usage as Record<string, unknown>;
-  const details = usageDetails(record);
+  const details = usageDetails(usage);
   const tokens = normalizeTokenUsage({
-    input: definedCount([record.prompt_tokens, record.input_tokens]),
-    output: definedCount([record.completion_tokens, record.output_tokens]),
+    input: definedCount([
+      'prompt_tokens' in usage ? usage.prompt_tokens : undefined,
+      'input_tokens' in usage ? usage.input_tokens : undefined,
+    ]),
+    output: definedCount([
+      'completion_tokens' in usage ? usage.completion_tokens : undefined,
+      'output_tokens' in usage ? usage.output_tokens : undefined,
+    ]),
     cache: addCounts(
       definedCount([
-        details.cached_tokens,
-        record.cached_tokens,
-        record.prompt_cache_hit_tokens,
-        record.cache_read_input_tokens,
-        details.cache_read_input_tokens,
+        details && 'cached_tokens' in details ? details.cached_tokens : undefined,
+        'cached_tokens' in usage ? usage.cached_tokens : undefined,
+        'prompt_cache_hit_tokens' in usage ? usage.prompt_cache_hit_tokens : undefined,
+        'cache_read_input_tokens' in usage ? usage.cache_read_input_tokens : undefined,
+        details && 'cache_read_input_tokens' in details
+          ? details.cache_read_input_tokens
+          : undefined,
       ]),
       definedCount([
-        details.cache_write_tokens,
-        record.cache_creation_input_tokens,
-        record.cache_write_tokens,
+        details && 'cache_write_tokens' in details ? details.cache_write_tokens : undefined,
+        'cache_creation_input_tokens' in usage ? usage.cache_creation_input_tokens : undefined,
+        'cache_write_tokens' in usage ? usage.cache_write_tokens : undefined,
       ]),
     ),
   });

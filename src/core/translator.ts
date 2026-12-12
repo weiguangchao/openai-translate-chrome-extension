@@ -60,6 +60,10 @@ function failedLine(failure: TranslateFailure): TranslationLine {
     case 'http':
     case 'error':
       return { kind: 'failed', message: failure.message };
+    default: {
+      const _exhaustive: never = failure;
+      return _exhaustive;
+    }
   }
 }
 

@@ -7,6 +7,7 @@ import {
   gardenSource,
   nextSource,
   nextTranslation,
+  required,
   source,
   translation,
   withPlayer,
@@ -31,7 +32,10 @@ test('youtube: resuming a missing caption can display Microsoft without waiting 
           });
           return;
         }
-        const texts: string[] = route.request().postDataJSON();
+        const raw: unknown = route.request().postDataJSON();
+        const texts = Array.isArray(raw)
+          ? raw.filter((item): item is string => typeof item === 'string')
+          : [];
         microsoftPosts.push(texts);
         await route.fulfill({
           json: texts.map(() => ({ translations: [{ text: translation, to: 'zh-Hans' }] })),
@@ -83,7 +87,9 @@ test('youtube: a long sentence splits into captions and style changes preserve i
       await p.settings({ original: { color: '#FFFFFF', size: 32 } });
       await expect(p.original).toHaveCSS('font-size', '32px');
       expect(
-        await host!.evaluate((node) => node === document.querySelector('[data-subline-overlay]')),
+        await required(host, 'overlay host').evaluate(
+          (node) => node === document.querySelector('[data-subline-overlay]'),
+        ),
       ).toBe(true);
       expect(p.posts).toHaveLength(sent);
       expect(p.downloads).toHaveLength(downloads);

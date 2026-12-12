@@ -68,9 +68,19 @@ interface Input {
   id: number;
   text: string;
 }
+interface ProviderMessage {
+  role: string;
+  content: string;
+}
+interface ProviderRequestBody {
+  model: string;
+  stream: boolean;
+  messages: ProviderMessage[];
+  response_format?: unknown;
+}
 interface Post {
   inputs: Input[];
-  body: Record<string, unknown>;
+  body: ProviderRequestBody;
   worker: string;
   released: boolean;
   status: number;
@@ -99,6 +109,64 @@ export function denseCue(index: number) {
     text: `Sentence ${index + 1}.`,
     translation: `译文 ${index + 1}`,
   };
+}
+
+export function required<T>(value: T | null | undefined, label = 'value'): T {
+  if (value === null || value === undefined) throw new Error(`Expected ${label} to be present`);
+  return value;
+}
+
+function parseTraceEvent(raw: string): TraceEvent {
+  const parsed: unknown = JSON.parse(raw);
+  if (!parsed || typeof parsed !== 'object') throw new Error('Invalid trace event');
+  const event: TraceEvent = {};
+  const entries: [string, unknown][] = Object.entries(parsed);
+  for (const [key, value] of entries) {
+    if (
+      typeof value === 'string' ||
+      typeof value === 'number' ||
+      typeof value === 'boolean' ||
+      value === null
+    )
+      event[key] = value;
+  }
+  return event;
+}
+
+function readProviderBody(raw: unknown): { body: ProviderRequestBody; content: string } {
+  if (
+    !raw ||
+    typeof raw !== 'object' ||
+    !('model' in raw) ||
+    typeof raw.model !== 'string' ||
+    !('stream' in raw) ||
+    typeof raw.stream !== 'boolean' ||
+    !('messages' in raw) ||
+    !Array.isArray(raw.messages)
+  )
+    throw new Error('Invalid provider request body');
+  const rawMessages: readonly unknown[] = raw.messages;
+  const messages: ProviderMessage[] = rawMessages.map((item) => {
+    if (
+      !item ||
+      typeof item !== 'object' ||
+      !('role' in item) ||
+      typeof item.role !== 'string' ||
+      !('content' in item) ||
+      typeof item.content !== 'string'
+    )
+      throw new Error('Invalid provider message');
+    return { role: item.role, content: item.content };
+  });
+  const userMessage = messages.find((item) => item.role === 'user');
+  if (!userMessage) throw new Error('Missing user prompt content');
+  const body: ProviderRequestBody = {
+    model: raw.model,
+    stream: raw.stream,
+    messages,
+    ...('response_format' in raw ? { response_format: raw.response_format } : {}),
+  };
+  return { body, content: userMessage.content };
 }
 
 export class Player {
@@ -160,7 +228,7 @@ export class Player {
     this.context.on('console', (message) => {
       const text = message.text();
       if (text.startsWith(TRACE_PREFIX))
-        this.trace.push(JSON.parse(text.slice(TRACE_PREFIX.length)));
+        this.trace.push(parseTraceEvent(text.slice(TRACE_PREFIX.length)));
     });
     this.context.on('requestfailed', (request) =>
       this.failed.push({ url: request.url(), error: request.failure()?.errorText ?? null }),
@@ -192,8 +260,10 @@ export class Player {
   async settings(patch: Partial<Settings>) {
     await this.settingsPage.evaluate(async (patch) => {
       const key = 'subline.settings.v1';
-      const current = (await chrome.storage.local.get(key))[key];
-      await chrome.storage.local.set({ [key]: { ...current, ...patch } });
+      const stored: Record<string, unknown> = await chrome.storage.local.get(key);
+      const current = stored[key];
+      const base = current && typeof current === 'object' ? current : {};
+      await chrome.storage.local.set({ [key]: { ...base, ...patch } });
     }, patch);
     const publicPatch = Object.fromEntries(
       Object.entries(patch).filter(
@@ -202,9 +272,13 @@ export class Player {
     );
     await expect
       .poll(() =>
-        this.settingsPage.evaluate(
-          async () => (await chrome.runtime.sendMessage({ type: 'settings' })).data,
-        ),
+        this.settingsPage.evaluate(async () => {
+          const reply = await chrome.runtime.sendMessage<
+            { type: 'settings' },
+            { ok: boolean; data?: unknown } | undefined
+          >({ type: 'settings' });
+          return reply?.data;
+        }),
       )
       .toMatchObject({ ...publicPatch, configured: true });
   }
@@ -244,7 +318,10 @@ export class Player {
     return {
       history,
       status: () => current?.runningStatus,
-      stop: () => session.send('ServiceWorker.stopWorker', { versionId: current!.versionId }),
+      stop: () =>
+        session.send('ServiceWorker.stopWorker', {
+          versionId: required(current, 'service worker version').versionId,
+        }),
       detach: () => session.detach(),
     };
   }
@@ -334,9 +411,9 @@ export class Player {
       url.searchParams.get('fmt') === 'json3'
     ) {
       const cues = this.cues(
-        url.searchParams.get('v')!,
-        url.searchParams.get('lang')!,
-        url.searchParams.get('kind')!,
+        required(url.searchParams.get('v'), 'timedtext v'),
+        required(url.searchParams.get('lang'), 'timedtext lang'),
+        required(url.searchParams.get('kind'), 'timedtext kind'),
       );
       return route.fulfill({
         json: {
@@ -375,8 +452,7 @@ export class Player {
       request.method() === 'POST' &&
       worker === `chrome-extension://${this.extensionId}/background.js`
     ) {
-      const body = request.postDataJSON();
-      const content = body.messages.find((m: { role: string }) => m.role === 'user').content;
+      const { body, content } = readProviderBody(request.postDataJSON());
       const inputs = [
         ...content.matchAll(/^\[\[p(\d+)\]\]\n([\s\S]*?)(?=^\[\[(?:p\d+|source_end)\]\]$)/gm),
       ].map((match) => ({ id: Number(match[1]), text: match[2].trim() }));
@@ -426,9 +502,16 @@ export async function withPlayer(
       const fixturePath = path.join(profile, 'fixture-extension');
       await cp(extensionPath, fixturePath, { recursive: true });
       extensionPath = fixturePath;
-      const manifest = JSON.parse(
+      const manifest: unknown = JSON.parse(
         await readFile(path.join(extensionPath, 'manifest.json'), 'utf8'),
       );
+      if (
+        !manifest ||
+        typeof manifest !== 'object' ||
+        !('host_permissions' in manifest) ||
+        !Array.isArray(manifest.host_permissions)
+      )
+        throw new Error('Invalid extension manifest');
       manifest.host_permissions.push(`${MICROSOFT_ORIGIN}/*`);
       await writeFile(path.join(extensionPath, 'manifest.json'), JSON.stringify(manifest));
     }
@@ -455,11 +538,20 @@ export async function withPlayer(
     await extensions.close();
     player = new Player(context, platform, options);
     await player.setup();
+    const playwrightPkg: unknown = JSON.parse(
+      await readFile('node_modules/@playwright/test/package.json', 'utf8'),
+    );
+    const playwrightVersion =
+      playwrightPkg &&
+      typeof playwrightPkg === 'object' &&
+      'version' in playwrightPkg &&
+      typeof playwrightPkg.version === 'string'
+        ? playwrightPkg.version
+        : '';
     await attach('build.json', {
       sha: execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(),
       node: process.version,
-      playwright: JSON.parse(await readFile('node_modules/@playwright/test/package.json', 'utf8'))
-        .version,
+      playwright: playwrightVersion,
       browser: context.browser()?.version(),
       extensionId: player.extensionId,
       buildSha256: digest.digest('hex'),
