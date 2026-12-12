@@ -64,9 +64,8 @@ export class NativeTimeline {
       )
     ) {
       this.cues = cues;
-      this.captions = null;
       const generation = ++this.generation;
-      if (cues && track && supportedLanguage(track.language)) {
+      if (cues?.length && track && supportedLanguage(track.language)) {
         void authoredSubtitleCaptions(cues, track.language).then((captions) => {
           if (generation !== this.generation || this.cues !== cues) return;
           this.captions = captions;

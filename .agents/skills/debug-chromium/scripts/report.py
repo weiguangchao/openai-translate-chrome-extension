@@ -94,31 +94,28 @@ def sentence_ready(sentence):
 
 
 def boundary_continues(previous, current):
-    if previous.get('cue') is not None or current.get('cue') is not None:
-        return False
-    if not previous.get('text') or previous.get('text') != current.get('text'):
-        return False
-    prev_last, curr_first = previous.get('last'), current.get('first')
-    prev_stamp, curr_stamp = previous.get('lastStamp'), current.get('firstStamp')
-    if all(isinstance(v, (int, float)) for v in (prev_last, curr_first, prev_stamp, curr_stamp)):
-        return continuous(curr_first - prev_last, (curr_stamp - prev_stamp) / 1000)
-    return False
+    prev_text, curr_text = previous.get('text', ''), current.get('text', '')
+    if prev_text and curr_text:
+        if prev_text != curr_text:
+            return False
+        prev_start, curr_start = previous.get('start'), current.get('start')
+        if isinstance(prev_start, (int, float)) and isinstance(curr_start, (int, float)):
+            if abs(curr_start - prev_start) > 0.05:
+                return False
+        prev_last, curr_first = previous.get('last'), current.get('first')
+        prev_stamp, curr_stamp = previous.get('lastStamp'), current.get('firstStamp')
+        if all(isinstance(v, (int, float)) for v in (prev_last, curr_first, prev_stamp, curr_stamp)):
+            return continuous(curr_first - prev_last, (curr_stamp - prev_stamp) / 1000)
+        return previous.get('cue') is not None and previous.get('cue') == current.get('cue')
+    return previous.get('cue') is not None and previous.get('cue') == current.get('cue')
 
 
 def openai_captions(phases):
     if not all('sentences' in phases[phase] for phase in PHASES):
         return None
-    merged, seen_cues = [], {}
+    merged = []
     for phase in PHASES:
         for index, sentence in enumerate(phases[phase]['sentences']):
-            cue = sentence.get('cue')
-            if cue is not None and cue in seen_cues:
-                existing = merged[seen_cues[cue]]
-                if not sentence_ready(existing) and sentence_ready(sentence):
-                    existing['lag'] = sentence.get('lag')
-                    if 'provider' in sentence:
-                        existing['provider'] = sentence['provider']
-                continue
             if (
                 phase == 'playing'
                 and index == 0
@@ -134,8 +131,6 @@ def openai_captions(phases):
                 continue
             entry = dict(sentence)
             entry['_phase'] = phase
-            if cue is not None:
-                seen_cues[cue] = len(merged)
             merged.append(entry)
     if any(sentence_ready(s) and s.get('provider') not in PROVIDERS for s in merged):
         return None

@@ -157,8 +157,10 @@ class Table(unittest.TestCase):
                     {'id': 4, 'queued': 400, 'provider': 'openai', 'sent': True, 'result': None, 'roundTrip': None},
                 ],
                 'sentences': [
-                    {'cue': 10, 'lag': None, 'text': 'Boundary upgrades'},
-                    {'cue': 11, 'lag': 0.0, 'provider': 'microsoft', 'text': 'Boundary already ready'},
+                    {'cue': 9, 'start': 340.0, 'lag': 0.0, 'provider': 'microsoft', 'text': 'Before boundary',
+                     'first': 340.0, 'last': 342.0, 'firstStamp': 47000, 'lastStamp': 49000},
+                    {'cue': 10, 'start': 343.0, 'lag': None, 'text': 'Boundary upgrades',
+                     'first': 343.0, 'last': 344.9, 'firstStamp': 50000, 'lastStamp': 51900},
                 ],
             },
             'playing': {
@@ -166,9 +168,10 @@ class Table(unittest.TestCase):
                     {'id': 4, 'queued': 400, 'provider': 'openai', 'sent': True, 'result': 'ok', 'roundTrip': 2.0},
                 ],
                 'sentences': [
-                    {'cue': 10, 'lag': 1.1, 'provider': 'openai', 'text': 'Boundary upgrades'},
-                    {'cue': 11, 'lag': 0.0, 'provider': 'microsoft', 'text': 'Boundary already ready'},
-                    {'cue': 12, 'lag': None, 'text': 'Missed caption'},
+                    {'cue': 10, 'start': 343.0, 'lag': 1.1, 'provider': 'openai', 'text': 'Boundary upgrades',
+                     'first': 345.1, 'last': 347.0, 'firstStamp': 52100, 'lastStamp': 54000},
+                    {'cue': 12, 'start': 348.0, 'lag': None, 'text': 'Missed caption',
+                     'first': 348.0, 'last': 350.0, 'firstStamp': 55000, 'lastStamp': 57000},
                 ],
             },
         })
@@ -191,8 +194,48 @@ class Table(unittest.TestCase):
         })
         _, row = self.rows(report.report(self.root))
         # Requests: y1 has 2 openai / 3 sent (ids 1, 2, 4; id 3 unsent); y2 has 2 openai / 2 sent -> 4/5 = 80.00%
-        # Captions: y1 has 1 openai / 4 unique (cues 1, 10, 11, 12); y2 has 3 openai / 3 unique -> 4/7 = 57.14%
+        # Captions: y1 has 1 openai / 4 unique (cues 1, 9, 10, 12); y2 has 3 openai / 3 unique -> 4/7 = 57.14%
         self.assertTrue(row.endswith('| 80.00% (4/5) | 57.14% (4/7) |'), row)
+
+    def test_reused_cue_indices_and_boundary_cue_shift_on_x(self):
+        cases = [case('x1', 'https://x.com/a/status/1', 1)]
+        output = Output(self.root, cases)
+        output.run(cases[0], phase_files={
+            'opening': {
+                'batches': [{'id': 1, 'queued': 10, 'provider': 'openai', 'sent': True, 'result': 'ok', 'roundTrip': 1.0}],
+                'sentences': [
+                    {'cue': 10, 'start': 60.0, 'lag': 0.1, 'provider': 'openai', 'text': 'Opening cue 10',
+                     'first': 60.0, 'last': 62.0, 'firstStamp': 1000, 'lastStamp': 3000},
+                    {'cue': 10, 'start': 65.0, 'lag': 0.1, 'provider': 'openai', 'text': 'Opening reused cue 10',
+                     'first': 65.0, 'last': 67.0, 'firstStamp': 6000, 'lastStamp': 8000},
+                ],
+            },
+            'landing': {
+                'batches': [{'id': 2, 'queued': 20, 'provider': 'microsoft', 'sent': True, 'result': 'ok', 'roundTrip': 0.4}],
+                'sentences': [
+                    {'cue': 10, 'start': 300.0, 'lag': 0.2, 'provider': 'microsoft', 'text': 'Landing cue 10',
+                     'first': 300.0, 'last': 302.0, 'firstStamp': 20000, 'lastStamp': 22000},
+                    # Straddles landing -> playing and shifts cue index 11 -> 10 across the boundary.
+                    {'cue': 11, 'start': 343.0, 'lag': None, 'text': 'Shifted across boundary',
+                     'first': 343.0, 'last': 344.9, 'firstStamp': 63000, 'lastStamp': 64900},
+                ],
+            },
+            'playing': {
+                'batches': [{'id': 3, 'queued': 30, 'provider': 'openai', 'sent': True, 'result': 'ok', 'roundTrip': 1.5}],
+                'sentences': [
+                    {'cue': 10, 'start': 343.0, 'lag': 0.4, 'provider': 'openai', 'text': 'Shifted across boundary',
+                     'first': 345.1, 'last': 347.0, 'firstStamp': 65100, 'lastStamp': 67000},
+                    {'cue': 10, 'start': 350.0, 'lag': 0.1, 'provider': 'openai', 'text': 'Playing reused cue 10',
+                     'first': 350.0, 'last': 352.0, 'firstStamp': 70000, 'lastStamp': 72000},
+                    {'cue': 11, 'start': 354.0, 'lag': None, 'text': 'Truly missed',
+                     'first': 354.0, 'last': 356.0, 'firstStamp': 74000, 'lastStamp': 76000},
+                ],
+            },
+        })
+        _, row = self.rows(report.report(self.root))
+        # Requests: 2 openai / 3 sent = 66.67%
+        # Captions: 6 unique (2 opening + 1 landing + 1 boundary shifted/merged + 1 playing reused + 1 missed), 4 openai = 66.67%
+        self.assertTrue(row.endswith('| 66.67% (2/3) | 66.67% (4/6) |'), row)
 
     def test_pure_microsoft_run_shows_zero_percent_and_old_artifacts_stay_unavailable(self):
         cases = [case('y1', 'https://www.youtube.com/watch?v=a', 1)]

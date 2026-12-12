@@ -280,6 +280,32 @@ class Batches(unittest.TestCase):
             [(1, "openai", True), (2, "microsoft", True), (3, None, False)],
         )
 
+    def test_sliding_cue_indices_group_by_sentence_not_reused_index(self):
+        views = [
+            # Live -> timeline handoff for the same sentence stays one sentence.
+            (0.0, {"t": 348.0, "state": "ready", "paused": False, "text": "just paying for the model", "provider": "openai"}),
+            (200.0, {"t": 348.2, "state": "ready", "paused": False, "cue": 9, "start": 347.5, "seg": 2, "text": "just paying for the model", "provider": "openai"}),
+            # Next sentence starts at cue 11, then HLS slides window so the SAME sentence shifts to cue 10.
+            (1000.0, {"t": 351.7, "state": "ready", "paused": False, "cue": 11, "start": 351.7, "seg": 2, "text": "And it seems like we are at the start", "provider": "openai"}),
+            (2500.0, {"t": 353.2, "state": "ready", "paused": False, "cue": 10, "start": 351.7, "seg": 2, "text": "And it seems like we are at the start", "provider": "openai"}),
+            # A brand-new sentence reuses cue 10 immediately after another window slide.
+            (4000.0, {"t": 354.7, "state": "ready", "paused": False, "cue": 10, "start": 354.7, "seg": 2, "text": "We will get to what I mean there", "provider": "openai"}),
+            # Two consecutive distinct cues with identical short text remain separate sentences.
+            (6000.0, {"t": 356.7, "state": "ready", "paused": False, "cue": 11, "start": 356.7, "seg": 2, "text": "Yeah.", "provider": "openai"}),
+            (8000.0, {"t": 358.7, "state": "ready", "paused": False, "cue": 12, "start": 358.7, "seg": 2, "text": "Yeah.", "provider": "microsoft"}),
+        ]
+        sentences = wt.summarize(as_events(views), "r", 0, 10.7)["sentences"]
+        self.assertEqual(
+            [(s["text"], s.get("cue"), s.get("start"), s.get("provider")) for s in sentences],
+            [
+                ("just paying for the model", 9, 347.5, "openai"),
+                ("And it seems like we are at the start", 11, 351.7, "openai"),
+                ("We will get to what I mean there", 10, 354.7, "openai"),
+                ("Yeah.", 11, 356.7, "openai"),
+                ("Yeah.", 12, 358.7, "microsoft"),
+            ],
+        )
+
 
 class Clock(unittest.TestCase):
     """00834c8: a trace from a hidden or throttled tab must say so."""

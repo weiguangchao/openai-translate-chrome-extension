@@ -59,6 +59,17 @@ def caption_key(view):
     return ("text", view["text"]) if view.get("text") else None
 
 
+def same_caption(current, view):
+    text = view.get("text", "")
+    if current["text"] and text:
+        if text != current["text"]:
+            return False
+        if current["hasStart"] and "start" in view:
+            return abs(view["start"] - current["start"]) <= 0.05
+        return True
+    return caption_key(view) == current["key"]
+
+
 def walk(window):
     states = {}
     caption_seconds = ready_seconds = counted = 0.0
@@ -80,7 +91,7 @@ def walk(window):
         jumped = current is not None and not continuous(
             view["t"] - current["last"], (stamp - current["lastStamp"]) / 1000
         )
-        if key is None or current is None or key != current["key"] or jumped:
+        if key is None or current is None or not same_caption(current, view) or jumped:
             current = None
             if key is not None:
                 current = {
@@ -91,6 +102,7 @@ def walk(window):
                     "last": view["t"],
                     "lastStamp": stamp,
                     "start": view.get("start", view["t"]),
+                    "hasStart": "start" in view,
                     "seg": view.get("seg"),
                     "text": view.get("text", ""),
                     "ready": None,
@@ -102,6 +114,11 @@ def walk(window):
         if current is not None:
             current["last"] = view["t"]
             current["lastStamp"] = stamp
+            if "start" in view and not current["hasStart"]:
+                current["start"] = view["start"]
+                current["hasStart"] = True
+                current["cue"] = view.get("cue")
+                current["seg"] = view.get("seg")
             if state == "ready" and current["ready"] is None:
                 current["ready"], current["readyStamp"] = view["t"], stamp
                 current["provider"] = view.get("provider")
@@ -320,6 +337,7 @@ def summarize(events, run, started, played, since=None, before=0.0):
             "text": s["text"],
             "batch": s["batch"],
             **({"cue": s["cue"]} if s["cue"] is not None else {}),
+            **({"start": r2(s["start"])} if s["hasStart"] else {}),
             "first": r2(s["first"]),
             "last": r2(s["last"]),
             "firstStamp": s["firstStamp"],

@@ -550,6 +550,42 @@ it('prefetches loaded native X captions before they appear and after seeking wit
   expect(downloads(/\.m3u8|\.vtt/)).toEqual([]);
 });
 
+it('keeps the previous native timeline active without live flicker while a sliding cue window re-segments', async () => {
+  const { video } = addPlayer('a', { top: 0, bottom: 360 }, false);
+  Reflect.deleteProperty(video.parentElement!, '__reactFiber$test');
+  const track = {
+    kind: 'subtitles',
+    language: 'en',
+    mode: 'showing',
+    activeCues: [{ startTime: 6, endTime: 8, text: 'start of that now.' }],
+    cues: [
+      { startTime: 0, endTime: 3, text: 'Earlier cue.' },
+      { startTime: 4, endTime: 6, text: 'And it seems like we are at the' },
+      { startTime: 6, endTime: 8, text: 'start of that now.' },
+    ],
+  };
+  Object.defineProperty(video, 'textTracks', { value: [track] });
+  controller = new CaptionController(createXPlatform, publicSettings(settings));
+  await vi.advanceTimersByTimeAsync(0);
+  await playTo(video, 6.5);
+  expect(lines()?.[0].textContent).toBe('And it seems like we are at the start of that now.');
+  expect(lines()?.[1].textContent).toBe('译文 And it seems like we are at the start of that now.');
+
+  track.cues = [
+    { startTime: 4, endTime: 6, text: 'And it seems like we are at the' },
+    { startTime: 6, endTime: 8, text: 'start of that now.' },
+    { startTime: 9, endTime: 11, text: 'Next segment cue.' },
+  ];
+  video.currentTime = 7;
+  video.dispatchEvent(new Event('timeupdate'));
+  expect(lines()?.[0].textContent).toBe('And it seems like we are at the start of that now.');
+  expect(lines()?.[1].textContent).toBe('译文 And it seems like we are at the start of that now.');
+  await vi.advanceTimersByTimeAsync(0);
+  expect(lines()?.[0].textContent).toBe('And it seems like we are at the start of that now.');
+  expect(lines()?.[1].textContent).toBe('译文 And it seems like we are at the start of that now.');
+  expect(requested.flatMap((request) => request.texts)).not.toContain('start of that now.');
+});
+
 it('names the page without its notification count or X suffix', () => {
   document.title = '(2) Someone on X: "A post" / X';
   const platform = createXPlatform(() => {});
