@@ -1,5 +1,6 @@
-import { readStoredTranslation } from './caption-translation';
+import { readTranslatedCaption } from './caption-translation';
 import { readTranslateRequest, type TranslateRequest } from './messages';
+import type { ProviderKind } from './settings';
 
 export const RECOVERY_PORT = 'subline-recovery:';
 
@@ -9,7 +10,8 @@ export interface RecoveryRequest extends TranslateRequest {
 }
 
 export type RecoveryEvent =
-  { type: 'sync' | 'sent' | 'ended' } | { type: 'translation'; translation: string };
+  | { type: 'sync' | 'sent' | 'ended' }
+  | { type: 'translation'; translation: string; provider: ProviderKind };
 
 export function recoveryRequest(name: string): RecoveryRequest {
   const value: unknown = JSON.parse(name.slice(RECOVERY_PORT.length));
@@ -22,8 +24,10 @@ export function recoveryRequest(name: string): RecoveryRequest {
 
 export function recoveryEvent(value: unknown): RecoveryEvent | null {
   if (!value || typeof value !== 'object') return null;
-  const { type, translation } = value as Record<string, unknown>;
+  const { type } = value as Record<string, unknown>;
   if (type === 'sync' || type === 'sent' || type === 'ended') return { type };
-  const text = readStoredTranslation(translation);
-  return type === 'translation' && text !== null ? { type, translation: text } : null;
+  const translated = readTranslatedCaption(value);
+  return type === 'translation' && translated !== null
+    ? { type, translation: translated.translation, provider: translated.provider }
+    : null;
 }

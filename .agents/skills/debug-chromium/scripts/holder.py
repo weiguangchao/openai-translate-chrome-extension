@@ -16,7 +16,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from live import STATE, alive, load_state, read_endpoint, session_id
-from worker_trace import (MARK_SLACK_SECONDS, MAX_RATE, media_clock, continuous, settled, caption_key,
+from worker_trace import (MARK_SLACK_SECONDS, MAX_RATE, base_tab, media_clock, continuous, settled, caption_key,
                           summarize as summarize_worker, trace_line)
 
 IDLE_SECONDS = int(os.environ.get("DEBUG_CHROMIUM_IDLE", "3600"))
@@ -732,9 +732,9 @@ class Tab:
 
     def trace_events(self):
         tabs = {event.get('tab') for _, event in self.worker_events
-                if event.get('e') == 'view' and event.get('run') == self.run_id}
+                if event.get('e') == 'view' and event.get('run') == self.run_id and event.get('tab') is not None}
         ids = {event.get('id') for _, event in self.worker_events
-               if event.get('e') == 'batch' and event.get('tab') in tabs}
+               if event.get('e') == 'batch' and base_tab(event.get('tab')) in tabs}
         return [(stamp, event) for stamp, event in self.worker_events
                 if (event.get('e') == 'view' and event.get('run') == self.run_id)
                 or (event.get('e') != 'view' and event.get('id') in ids)]

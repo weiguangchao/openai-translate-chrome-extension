@@ -179,7 +179,7 @@ export class CaptionController {
     this.shown = null;
     this.advance(completedSeek);
     if (!this.destroyed && this.video)
-      this.trace.note(this.video, this.shown, this.translator.state);
+      this.trace.note(this.video, this.shown, this.translator.state, this.translator.provider);
     if (!this.destroyed) this.onStatus?.(this.pageStatus);
   }
 

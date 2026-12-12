@@ -63,10 +63,10 @@ it('shows the current translation, ignores a late reply, clears a missing cue an
   ).toBe(true);
   document.getElementById('cue')!.textContent = 'Second cue';
   await vi.advanceTimersByTimeAsync(450);
-  replies[0]({ ok: true, data: '过时译文' });
+  replies[0]({ ok: true, data: { translation: '过时译文', provider: 'openai' } });
   await vi.advanceTimersByTimeAsync(1);
   expect(translationNode()?.textContent).not.toContain('过时译文');
-  replies[1]({ ok: true, data: '第二句译文' });
+  replies[1]({ ok: true, data: { translation: '第二句译文', provider: 'openai' } });
   await vi.advanceTimersByTimeAsync(1);
   expect(translationNode()?.textContent).toBe('第二句译文');
   expect(translationNode()?.hidden).toBe(false);
@@ -110,7 +110,9 @@ async function playCaptions(html: string) {
   });
   Object.defineProperty(video, 'readyState', { configurable: true, value: 1 });
   Object.defineProperty(video, 'paused', { configurable: true, value: false });
-  const sendMessage = vi.fn().mockResolvedValue({ ok: true, data: '是吗?' });
+  const sendMessage = vi
+    .fn()
+    .mockResolvedValue({ ok: true, data: { translation: '是吗?', provider: 'openai' } });
   vi.stubGlobal('chrome', { runtime: { id: 'extension-id', sendMessage } });
   controller = new CaptionController(createTestPlatform, settings());
   await vi.advanceTimersByTimeAsync(450);
@@ -166,7 +168,11 @@ it('restores website captions and stops the old controller when messaging fails 
     let invalidated = false;
     let obsoleteRequests = 0;
     const sendMessage = vi.fn(() => {
-      if (!invalidated) return Promise.resolve({ ok: true, data: '第一句译文' });
+      if (!invalidated)
+        return Promise.resolve({
+          ok: true,
+          data: { translation: '第一句译文', provider: 'openai' },
+        });
       obsoleteRequests++;
       const error = new Error('Extension context invalidated.');
       if (failure === 'throw') throw error;
@@ -198,7 +204,9 @@ it('restores website captions and stops the old controller when messaging fails 
 it('stops a cached caption when Chrome removes the runtime ID, even without another translation request', async () => {
   const runtime = {
     id: 'extension-id' as string | undefined,
-    sendMessage: vi.fn().mockResolvedValue({ ok: true, data: '第一句译文' }),
+    sendMessage: vi
+      .fn()
+      .mockResolvedValue({ ok: true, data: { translation: '第一句译文', provider: 'openai' } }),
   };
   vi.stubGlobal('chrome', { runtime });
   controller = new CaptionController(createTestPlatform, settings());
@@ -233,7 +241,7 @@ it('cleans up when prefetch throws during teardown and ignores an in-flight tran
   expect(translationNode()?.textContent).toBe('Translating');
   invalidated = true;
   controller.destroy();
-  finish({ ok: true, data: '迟到的译文' });
+  finish({ ok: true, data: { translation: '迟到的译文', provider: 'openai' } });
   await vi.advanceTimersByTimeAsync(0);
   expect(document.querySelector('[data-subline-overlay]')).toBeNull();
   expect(document.querySelector('[data-subline-caption]')).toBeNull();
@@ -245,7 +253,7 @@ it('keeps the error on its caption without retrying it and translates the next c
   const sendMessage = vi
     .fn()
     .mockRejectedValueOnce(new Error('Receiving end does not exist.'))
-    .mockResolvedValue({ ok: true, data: '第二句译文' });
+    .mockResolvedValue({ ok: true, data: { translation: '第二句译文', provider: 'openai' } });
   vi.stubGlobal('chrome', { runtime: { id: 'extension-id', sendMessage } });
   controller = new CaptionController(createTestPlatform, settings());
   await vi.advanceTimersByTimeAsync(450);
@@ -301,7 +309,7 @@ it('finishes an in-flight translation while paused and does not start another un
   await setPaused(true);
   expect(sendMessage).toHaveBeenLastCalledWith({ type: 'prefetch-pause' });
   expect(translationNode()?.hidden).toBe(true);
-  replies[0]({ ok: true, data: '第一句译文' });
+  replies[0]({ ok: true, data: { translation: '第一句译文', provider: 'openai' } });
   await vi.advanceTimersByTimeAsync(1);
   expect(translationNode()?.textContent).toBe('第一句译文');
   expect(translationNode()?.hidden).toBe(false);
@@ -334,7 +342,8 @@ it('serializes playback controls and synchronizes the latest intent after a dela
   const controls: string[] = [];
   const replies: ((value: unknown) => void)[] = [];
   const sendMessage = vi.fn((message: { type: string }) => {
-    if (message.type === 'translate') return Promise.resolve({ ok: true, data: '第一句译文' });
+    if (message.type === 'translate')
+      return Promise.resolve({ ok: true, data: { translation: '第一句译文', provider: 'openai' } });
     if (message.type !== 'prefetch-pause' && message.type !== 'prefetch-resume')
       return Promise.resolve({ ok: true });
     controls.push(message.type);

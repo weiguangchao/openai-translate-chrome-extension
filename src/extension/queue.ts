@@ -1,5 +1,6 @@
 import { t } from '../shared/i18n';
 import { translateCaptionBatch } from '../shared/api';
+import type { TranslatedCaption } from '../shared/caption-translation';
 import { latencySampleLimit, translationBatchLimit } from '../shared/tuning';
 import {
   planPlayback,
@@ -19,8 +20,8 @@ interface Job {
   settings: CaptionTranslationSettings;
   text: string;
   pack?: string;
-  promise: Promise<string>;
-  resolve: (value: string) => void;
+  promise: Promise<TranslatedCaption>;
+  resolve: (value: TranslatedCaption) => void;
   reject: (error: Error) => void;
   controller?: AbortController;
   batch?: Job[];
@@ -75,6 +76,7 @@ export class TranslationQueue {
     private fallbackAllowed: () => boolean = () => true,
     private onCaughtUp?: (consumer: string) => void,
     private onWindowSync?: (consumer: string) => void,
+    private nextBatchId: () => number = () => ++this.batches,
   ) {}
 
   keyFor(settings: CaptionTranslationSettings, text: string): string {
@@ -88,21 +90,23 @@ export class TranslationQueue {
   async lookup(settings: CaptionTranslationSettings, text: string): Promise<string | null> {
     const key = this.key(settings, text);
     const pending = this.jobs.get(key)?.promise;
-    const [translation] = await this.store.get([{ key }]);
-    return (
-      translation ??
-      pending?.catch(() => null) ??
-      this.jobs.get(key)?.promise.catch(() => null) ??
-      null
-    );
+    const [cached] = await this.store.get([{ key }]);
+    if (cached !== null) return cached.translation;
+    const active = pending ?? this.jobs.get(key)?.promise;
+    return active
+      ? active.then(
+          (item) => item.translation,
+          () => null,
+        )
+      : null;
   }
 
-  request(
+  requestCaption(
     consumer: string,
     settings: CaptionTranslationSettings,
     text: string,
     options?: { fallback?: CaptionTranslationSettings; onProviderTranslation?: () => void },
-  ): Promise<string> {
+  ): Promise<TranslatedCaption> {
     if (options?.fallback && !this.fallbackAllowed()) return Promise.reject(this.cancelled());
     const key = this.key(settings, text);
     const state: Consumer = this.consumers.get(consumer) ?? {
@@ -123,11 +127,24 @@ export class TranslationQueue {
     this.drain();
     const onProviderTranslation = options?.onProviderTranslation;
     if (!onProviderTranslation) return job.promise;
-    return job.promise.then((translation) => {
+    return job.promise.then((result) => {
       if (job.ready && this.consumers.get(consumer) === state && state.current === key)
         onProviderTranslation();
-      return translation;
+      return result;
     });
+  }
+
+  request(
+    consumer: string,
+    settings: CaptionTranslationSettings,
+    text: string,
+    options?: { fallback?: CaptionTranslationSettings; onProviderTranslation?: () => void },
+  ): Promise<string> {
+    const result = this.requestCaption(consumer, settings, text, options).then(
+      (item) => item.translation,
+    );
+    void result.catch(() => {});
+    return result;
   }
 
   prefetchWindow(consumer: string): object | undefined {
@@ -152,7 +169,7 @@ export class TranslationQueue {
     settings: CaptionTranslationSettings,
     text: string,
     fallback: CaptionTranslationSettings,
-  ): Promise<string | null> {
+  ): Promise<TranslatedCaption | null> {
     if (!this.fallbackAllowed()) return null;
     const state = this.consumers.get(consumer);
     if (!state?.stopped) return null;
@@ -160,8 +177,12 @@ export class TranslationQueue {
     if (!state.snapshot.some((item) => item.key === key)) return null;
     const pending = this.jobs.get(key);
     if (pending?.sent) return pending.promise.catch(() => null);
-    const [translation] = await this.store.get([{ key, primary: this.key(fallback, text) }], true);
-    return this.fallbackAllowed() ? translation : null;
+    const [cached] = await this.store.get([{ key, primary: this.key(fallback, text) }], true);
+    if (!this.fallbackAllowed() || cached === null) return null;
+    return {
+      translation: cached.translation,
+      provider: cached.primary ? fallback.provider : settings.provider,
+    };
   }
 
   retainOnly(consumer: string, keys: ReadonlySet<string>): void {
@@ -272,7 +293,13 @@ export class TranslationQueue {
     this.onWindowSync?.(consumer);
     return Promise.all(
       snapshot.map(
-        ({ key }, index) => cached[index] ?? this.jobs.get(key)?.promise.catch(() => null) ?? null,
+        ({ key }, index) =>
+          cached[index]?.translation ??
+          this.jobs.get(key)?.promise.then(
+            (item) => item.translation,
+            () => null,
+          ) ??
+          null,
       ),
     );
   }
@@ -341,7 +368,7 @@ export class TranslationQueue {
     synced: boolean,
     onStart: (signal: AbortSignal) => void,
     valid: () => boolean = () => true,
-  ): Promise<string | null> {
+  ): Promise<TranslatedCaption | null> {
     const key = this.key(settings, text);
     const previous = this.consumers.get(consumer);
     const state: Consumer =
@@ -364,12 +391,16 @@ export class TranslationQueue {
     const cleaned = this.store.retainPreview(this.wanted());
     this.consumers.set(consumer, state);
     const includePreview = await cleaned;
-    const [translation] = await this.store.get(
+    const [cached] = await this.store.get(
       [{ key, primary: this.key(fallback, text) }],
       includePreview,
     );
     if (this.consumers.get(consumer) !== state || !valid() || !this.fallbackAllowed()) return null;
-    if (translation !== null) return translation;
+    if (cached !== null)
+      return {
+        translation: cached.translation,
+        provider: cached.primary ? fallback.provider : settings.provider,
+      };
     if (!includePreview) return null;
     const failure = this.failed.get(key);
     if (failure) throw failure;
@@ -527,7 +558,7 @@ export class TranslationQueue {
       return existing;
     }
     let resolve!: Job['resolve'], reject!: Job['reject'];
-    const promise = new Promise<string>((yes, no) => {
+    const promise = new Promise<TranslatedCaption>((yes, no) => {
       resolve = yes;
       reject = no;
     });
@@ -550,11 +581,15 @@ export class TranslationQueue {
     if (job.ready) return job;
     void this.store
       .get([{ key, primary: options?.fallback ? this.key(options.fallback, text) : undefined }])
-      .then(([translation]) => {
+      .then(([cached]) => {
         if (this.jobs.get(key) !== job || job.ready) return;
-        if (translation !== null) {
+        if (cached !== null) {
           this.jobs.delete(key);
-          job.resolve(translation);
+          job.resolve({
+            translation: cached.translation,
+            provider:
+              cached.primary && options?.fallback ? options.fallback.provider : settings.provider,
+          });
         } else if (this.backoff && Date.now() < this.backoff.until) {
           this.jobs.delete(key);
           job.reject(this.backoff.error);
@@ -665,7 +700,7 @@ export class TranslationQueue {
     const controller = new AbortController();
     for (const job of batch) Object.assign(job, { controller, batch });
     const [first] = batch;
-    const id = ++this.batches;
+    const id = this.nextBatchId();
     const created = Date.now();
     let sentAt: number | undefined;
     const delivered = new Set<number>();
@@ -700,6 +735,7 @@ export class TranslationQueue {
     this.trace({
       e: 'batch',
       id,
+      provider: first.settings.provider,
       tab: first.consumer,
       size: batch.length,
       videoTime: time,
@@ -724,7 +760,7 @@ export class TranslationQueue {
       void this.remember(job, translation).then(() => {
         if (this.jobs.get(job.key) !== job) return;
         this.jobs.delete(job.key);
-        job.resolve(translation);
+        job.resolve({ translation, provider: job.settings.provider });
         this.noteTranslated(job.key);
         this.drain();
       });
@@ -822,13 +858,22 @@ export class HybridTranslationQueue {
   private readonly microsoft: TranslationQueue;
   private readonly openai: TranslationQueue;
   private readonly microsoftStopped = new Set<string>();
+  private batches = 0;
 
   constructor(
     store = new TranslationStore(),
     trace: (event: TraceEvent) => void = () => {},
     private readonly microsoftAllowed: () => boolean = () => true,
   ) {
-    this.microsoft = new TranslationQueue(store, trace, microsoftAllowed);
+    const nextBatchId = () => ++this.batches;
+    this.microsoft = new TranslationQueue(
+      store,
+      trace,
+      microsoftAllowed,
+      undefined,
+      undefined,
+      nextBatchId,
+    );
     this.openai = new TranslationQueue(
       store,
       trace,
@@ -837,12 +882,17 @@ export class HybridTranslationQueue {
       (consumer) => {
         if (this.microsoftStopped.has(consumer)) this.syncMicrosoftPreviews(consumer);
       },
+      nextBatchId,
     );
   }
 
-  lookup(settings: CaptionTranslationSettings, text: string): Promise<string | null> {
+  async lookup(
+    settings: CaptionTranslationSettings,
+    text: string,
+  ): Promise<TranslatedCaption | null> {
     const queue = settings.provider === 'microsoft' ? this.microsoft : this.openai;
-    return queue.lookup(settings, text);
+    const translation = await queue.lookup(settings, text);
+    return translation === null ? null : { translation, provider: settings.provider };
   }
 
   recover(
@@ -853,7 +903,7 @@ export class HybridTranslationQueue {
     synced: boolean,
     onStart: (signal: AbortSignal) => void,
     valid: () => boolean = () => true,
-  ): Promise<string | null> {
+  ): Promise<TranslatedCaption | null> {
     if (settings.provider !== 'openai' || !this.microsoftAllowed()) return Promise.resolve(null);
     return this.microsoft.recover(
       consumer,
@@ -879,15 +929,24 @@ export class HybridTranslationQueue {
     this.microsoft.cancelFallback();
   }
 
-  prepare(consumer: string, settings: CaptionTranslationSettings, text: string): Promise<string> {
+  prepare(
+    consumer: string,
+    settings: CaptionTranslationSettings,
+    text: string,
+  ): Promise<TranslatedCaption> {
     const queue = settings.provider === 'microsoft' ? this.microsoft : this.openai;
-    return queue.request(consumer, settings, text);
+    return queue.requestCaption(consumer, settings, text);
   }
 
-  request(consumer: string, settings: CaptionTranslationSettings, text: string): Promise<string> {
-    if (settings.provider === 'microsoft') return this.microsoft.request(consumer, settings, text);
+  request(
+    consumer: string,
+    settings: CaptionTranslationSettings,
+    text: string,
+  ): Promise<TranslatedCaption> {
+    if (settings.provider === 'microsoft')
+      return this.microsoft.requestCaption(consumer, settings, text);
     const microsoftSettings = { ...settings, provider: 'microsoft' as const };
-    const openai = this.openai.request(consumer, settings, text, {
+    const openai = this.openai.requestCaption(consumer, settings, text, {
       onProviderTranslation: () => {
         if (!this.openai.prefetchWindow(consumer)) this.stopMicrosoft(consumer);
       },
@@ -897,11 +956,11 @@ export class HybridTranslationQueue {
       : this.microsoftStopped.has(consumer)
         ? this.microsoft
             .retainedPreview(consumer, microsoftSettings, text, settings)
-            .then((translation) => {
-              if (translation === null) throw new Error('Microsoft fallback is not authorized.');
-              return translation;
+            .then((translated) => {
+              if (translated === null) throw new Error('Microsoft fallback is not authorized.');
+              return translated;
             })
-        : this.microsoft.request(consumer, microsoftSettings, text, { fallback: settings });
+        : this.microsoft.requestCaption(consumer, microsoftSettings, text, { fallback: settings });
     return firstTranslation(openai, microsoft);
   }
 
@@ -980,11 +1039,11 @@ export class HybridTranslationQueue {
   }
 }
 
-function firstTranslation(first: Promise<string>, second: Promise<string>): Promise<string> {
+function firstTranslation<T>(first: Promise<T>, second: Promise<T>): Promise<T> {
   return new Promise((resolve, reject) => {
     let rejected = 0;
     let firstError: unknown;
-    const settle = (promise: Promise<string>, remember: (error: unknown) => void) =>
+    const settle = (promise: Promise<T>, remember: (error: unknown) => void) =>
       promise.then(resolve, (error) => {
         remember(error);
         rejected += 1;

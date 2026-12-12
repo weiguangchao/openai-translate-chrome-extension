@@ -1,8 +1,9 @@
 import { t } from '../shared/i18n';
 import type { Language } from '../shared/languages';
-import { readStoredTranslation } from '../shared/caption-translation';
+import { readTranslatedCaption } from '../shared/caption-translation';
 import type { PlaybackCue } from '../shared/playback-plan';
 import { failureOf, type TranslateFailure } from '../shared/provider-error';
+import type { ProviderKind } from '../shared/settings';
 import type { ViewState } from '../shared/trace';
 import { loadingDelayMs, planRefreshSeconds } from '../shared/tuning';
 import type { ExtensionConnection } from './connection';
@@ -27,6 +28,7 @@ interface Caption {
   readonly identity: string;
   since: number;
   line: TranslationLine;
+  provider: ProviderKind | null;
   request: Request | null;
   checked: boolean;
   playedMs: number;
@@ -100,6 +102,10 @@ export class CaptionTranslator {
     return VIEW_STATES[this.caption?.line.kind ?? 'none'];
   }
 
+  get provider(): ProviderKind | null {
+    return this.caption?.line.kind === 'ready' ? this.caption.provider : null;
+  }
+
   get pageStatus(): PageStatus {
     const kind = this.caption?.line.kind ?? 'none';
     switch (kind) {
@@ -168,6 +174,7 @@ export class CaptionTranslator {
         identity,
         since: Date.now(),
         line: { kind: 'none' },
+        provider: null,
         request: null,
         checked: false,
         playedMs: 0,
@@ -191,6 +198,7 @@ export class CaptionTranslator {
       identity: '',
       since: Date.now(),
       line: { kind: 'unsupported-language' },
+      provider: null,
       request: null,
       checked: true,
       playedMs: 0,
@@ -369,10 +377,11 @@ export class CaptionTranslator {
         if (!current()) return;
         caption.request = null;
         if (response?.ok && cacheOnly && response.data === null) return;
-        const translation = response?.ok ? readStoredTranslation(response.data) : null;
+        const translated = response?.ok ? readTranslatedCaption(response.data) : null;
         if (caption.line.kind !== 'none' && caption.line.kind !== 'loading') return;
-        if (translation !== null) {
-          caption.line = { kind: 'ready', translation };
+        if (translated !== null) {
+          caption.line = { kind: 'ready', translation: translated.translation };
+          caption.provider = translated.provider;
           this.closeSupplement();
         } else
           this.fail(
@@ -476,8 +485,10 @@ export class CaptionTranslator {
           if (
             event.type === 'translation' &&
             (caption.line.kind === 'none' || caption.line.kind === 'loading')
-          )
+          ) {
             caption.line = { kind: 'ready', translation: event.translation };
+            caption.provider = event.provider;
+          }
           this.closeSupplement();
         }
         this.changed();

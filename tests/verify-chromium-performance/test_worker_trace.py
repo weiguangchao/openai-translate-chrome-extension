@@ -247,6 +247,65 @@ class Batches(unittest.TestCase):
         ]
         self.assertEqual(wt.summarize(events, "r", 4000, 1.0)["stats"]["batches"]["count"], 1)
 
+    def test_batches_keep_provider_sent_state_and_recovery_requests(self):
+        events = [
+            (0, {"e": "batch", "id": 1, "tab": "1:0", "provider": "openai", "size": 2}),
+            (100, {"e": "sent", "id": 1}),
+            (900, {"e": "done", "id": 1, "result": "ok"}),
+            (200, {"e": "batch", "id": 2, "tab": "1:0#resume", "provider": "microsoft", "size": 1}),
+            (300, {"e": "sent", "id": 2}),
+            (500, {"e": "done", "id": 2, "result": "ok"}),
+            (400, {"e": "batch", "id": 3, "tab": "1:0", "provider": "microsoft", "size": 1}),
+            (450, {"e": "done", "id": 3, "result": "aborted"}),
+            (460, {"e": "batch", "id": 4, "tab": "2:0#resume", "provider": "microsoft", "size": 1}),
+            (470, {"e": "sent", "id": 4}),
+            *as_events(playing(1, [1.0, 1.0])),
+        ]
+        summary = wt.summarize(events, "r", 0, 2.0)
+        self.assertEqual(
+            [(b["id"], b["provider"], b["sent"], b["queued"]) for b in summary["batches"]],
+            [(1, "openai", True, 0), (2, "microsoft", True, 200), (3, "microsoft", False, 400)],
+        )
+
+    def test_sentences_keep_display_provider_and_cue_metadata(self):
+        views = (
+            playing(1, [1.0], start=10.0, state="loading", cue=1, stamp=0.0)
+            + playing(1, [1.0], start=12.0, state="ready", cue=1, stamp=2000.0, provider="openai")
+            + playing(1, [1.0], start=14.0, state="ready", cue=2, stamp=4000.0, provider="microsoft")
+            + playing(1, [1.0], start=16.0, state="loading", cue=3, stamp=6000.0)
+        )
+        sentences = wt.summarize(as_events(views), "r", 0, 8.0)["sentences"]
+        self.assertEqual(
+            [(s.get("cue"), s.get("provider"), s["lag"] is not None) for s in sentences],
+            [(1, "openai", True), (2, "microsoft", True), (3, None, False)],
+        )
+
+    def test_sliding_cue_indices_group_by_sentence_not_reused_index(self):
+        views = [
+            # Live -> timeline handoff for the same sentence stays one sentence.
+            (0.0, {"t": 348.0, "state": "ready", "paused": False, "text": "just paying for the model", "provider": "openai"}),
+            (200.0, {"t": 348.2, "state": "ready", "paused": False, "cue": 9, "start": 347.5, "seg": 2, "text": "just paying for the model", "provider": "openai"}),
+            # Next sentence starts at cue 11, then HLS slides window so the SAME sentence shifts to cue 10.
+            (1000.0, {"t": 351.7, "state": "ready", "paused": False, "cue": 11, "start": 351.7, "seg": 2, "text": "And it seems like we are at the start", "provider": "openai"}),
+            (2500.0, {"t": 353.2, "state": "ready", "paused": False, "cue": 10, "start": 351.7, "seg": 2, "text": "And it seems like we are at the start", "provider": "openai"}),
+            # A brand-new sentence reuses cue 10 immediately after another window slide.
+            (4000.0, {"t": 354.7, "state": "ready", "paused": False, "cue": 10, "start": 354.7, "seg": 2, "text": "We will get to what I mean there", "provider": "openai"}),
+            # Two consecutive distinct cues with identical short text remain separate sentences.
+            (6000.0, {"t": 356.7, "state": "ready", "paused": False, "cue": 11, "start": 356.7, "seg": 2, "text": "Yeah.", "provider": "openai"}),
+            (8000.0, {"t": 358.7, "state": "ready", "paused": False, "cue": 12, "start": 358.7, "seg": 2, "text": "Yeah.", "provider": "microsoft"}),
+        ]
+        sentences = wt.summarize(as_events(views), "r", 0, 10.7)["sentences"]
+        self.assertEqual(
+            [(s["text"], s.get("cue"), s.get("start"), s.get("provider")) for s in sentences],
+            [
+                ("just paying for the model", 9, 347.5, "openai"),
+                ("And it seems like we are at the start", 11, 351.7, "openai"),
+                ("We will get to what I mean there", 10, 354.7, "openai"),
+                ("Yeah.", 11, 356.7, "openai"),
+                ("Yeah.", 12, 358.7, "microsoft"),
+            ],
+        )
+
 
 class Clock(unittest.TestCase):
     """00834c8: a trace from a hidden or throttled tab must say so."""

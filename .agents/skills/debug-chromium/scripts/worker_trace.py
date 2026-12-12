@@ -24,6 +24,10 @@ def nearest_rank(values, share):
     return values[max(0, math.ceil(share * len(values)) - 1)] if values else None
 
 
+def base_tab(tab):
+    return tab[:-7] if isinstance(tab, str) and tab.endswith("#resume") else tab
+
+
 def collect_batches(events, tab):
     batches = []
     latest = {}
@@ -31,8 +35,10 @@ def collect_batches(events, tab):
         kind, number = event.get("e"), event.get("id")
         if kind == "batch":
             latest.pop(number, None)
-            if event.get("tab") == tab:
+            if tab is not None and base_tab(event.get("tab")) == tab:
                 batch = {"id": number, "seg": event.get("seg"), "size": event.get("size"), "queued": stamp}
+                if "provider" in event:
+                    batch["provider"] = event["provider"]
                 batch.update({key: event[key] for key in SCHEDULE_FIELDS if key in event})
                 batches.append(batch)
                 latest[number] = batch
@@ -51,6 +57,17 @@ def caption_key(view):
     if "cue" in view:
         return ("cue", view["cue"])
     return ("text", view["text"]) if view.get("text") else None
+
+
+def same_caption(current, view):
+    text = view.get("text", "")
+    if current["text"] and text:
+        if text != current["text"]:
+            return False
+        if current["hasStart"] and "start" in view:
+            return abs(view["start"] - current["start"]) <= 0.05
+        return True
+    return caption_key(view) == current["key"]
 
 
 def walk(window):
@@ -74,27 +91,37 @@ def walk(window):
         jumped = current is not None and not continuous(
             view["t"] - current["last"], (stamp - current["lastStamp"]) / 1000
         )
-        if key is None or current is None or key != current["key"] or jumped:
+        if key is None or current is None or not same_caption(current, view) or jumped:
             current = None
             if key is not None:
                 current = {
                     "key": key,
+                    "cue": view.get("cue"),
                     "first": view["t"],
+                    "firstStamp": stamp,
                     "last": view["t"],
                     "lastStamp": stamp,
                     "start": view.get("start", view["t"]),
+                    "hasStart": "start" in view,
                     "seg": view.get("seg"),
                     "text": view.get("text", ""),
                     "ready": None,
                     "readyStamp": None,
+                    "provider": None,
                     "readyOnArrival": state == "ready",
                 }
                 sentences.append(current)
         if current is not None:
             current["last"] = view["t"]
             current["lastStamp"] = stamp
+            if "start" in view and not current["hasStart"]:
+                current["start"] = view["start"]
+                current["hasStart"] = True
+                current["cue"] = view.get("cue")
+                current["seg"] = view.get("seg")
             if state == "ready" and current["ready"] is None:
                 current["ready"], current["readyStamp"] = view["t"], stamp
+                current["provider"] = view.get("provider")
         if state == "loading":
             if episode is None:
                 episode = {"at": view["t"], "seconds": 0.0, "then": "end", "seg": view.get("seg"),
@@ -185,10 +212,14 @@ def batch_view(batch):
     def between(a, b):
         return r2((batch[b] - batch[a]) / 1000) if a in batch and b in batch else None
 
-    return {"id": batch["id"], "seg": batch["seg"], "size": batch["size"], "result": batch.get("result"),
+    view = {"id": batch["id"], "seg": batch["seg"], "size": batch["size"], "result": batch.get("result"),
             **{key: batch[key] for key in SCHEDULE_FIELDS if key in batch},
+            "queued": batch["queued"], "sent": "sent" in batch,
             "wait": between("queued", "sent"), "first": between("sent", "first"),
             "roundTrip": between("sent", "done")}
+    if "provider" in batch:
+        view["provider"] = batch["provider"]
+    return view
 
 
 def settled(events, run, until):
@@ -299,8 +330,20 @@ def summarize(events, run, started, played, since=None, before=0.0):
     if played + before and counted < SPARSE_SHARE * (played + before):
         stats["sparse"] = True
     shown_sentences = [
-        {"at": r1(s["ready"] if s["ready"] is not None else s["first"]), "lag": r1(s["lag"]), "seg": s["seg"],
-         "text": s["text"], "batch": s["batch"]}
+        {
+            "at": r1(s["ready"] if s["ready"] is not None else s["first"]),
+            "lag": r1(s["lag"]),
+            "seg": s["seg"],
+            "text": s["text"],
+            "batch": s["batch"],
+            **({"cue": s["cue"]} if s["cue"] is not None else {}),
+            **({"start": r2(s["start"])} if s["hasStart"] else {}),
+            "first": r2(s["first"]),
+            "last": r2(s["last"]),
+            "firstStamp": s["firstStamp"],
+            "lastStamp": s["lastStamp"],
+            **({"provider": s["provider"]} if s["provider"] is not None else {}),
+        }
         for s in sentences
     ]
     shown_episodes = [

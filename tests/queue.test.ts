@@ -686,6 +686,7 @@ it('traces each batch by tab without its keys, texts or error messages, excludin
     {
       e: 'batch',
       id: 1,
+      provider: 'openai',
       tab: '7:0',
       size: 1,
       videoTime: 0,
@@ -699,6 +700,7 @@ it('traces each batch by tab without its keys, texts or error messages, excludin
     {
       e: 'batch',
       id: 2,
+      provider: 'openai',
       tab: '7:0',
       size: 1,
       videoTime: 0,
@@ -716,6 +718,7 @@ it('traces each batch by tab without its keys, texts or error messages, excludin
     {
       e: 'batch',
       id: 3,
+      provider: 'openai',
       tab: '7:0',
       size: 1,
       videoTime: 0,
@@ -730,6 +733,7 @@ it('traces each batch by tab without its keys, texts or error messages, excludin
     {
       e: 'batch',
       id: 4,
+      provider: 'openai',
       tab: '7:0',
       size: 1,
       videoTime: 0,

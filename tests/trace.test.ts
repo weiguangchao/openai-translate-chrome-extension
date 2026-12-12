@@ -136,3 +136,20 @@ it('answers a fresh caption observation request while paused without changing it
     expect.objectContaining({ run: 'paused-run', text: 'Hello' }),
   );
 });
+
+it('records valid display providers and ignores invalid provider values', () => {
+  const send = vi.fn();
+  const reporter = new TraceReporter(send, () => 'subline-id');
+  document.documentElement.setAttribute(TRACE_ATTRIBUTE, 'provider-run');
+  const caption = { text: 'Hello', cue: 1, start: 10, end: 12, segment: 0 };
+  reporter.note(video(10.5), caption, 'ready', 'openai');
+  expect(send).toHaveBeenLastCalledWith(
+    expect.objectContaining({ state: 'ready', provider: 'openai' }),
+  );
+  const message = send.mock.calls.at(-1)?.[0];
+  expect(readTraceRequest(message)).toMatchObject({ state: 'ready', provider: 'openai' });
+  expect(readTraceRequest({ ...message, provider: 'microsoft' })).toMatchObject({
+    provider: 'microsoft',
+  });
+  expect(readTraceRequest({ ...message, provider: 'unknown' })).not.toHaveProperty('provider');
+});

@@ -12,6 +12,11 @@ function readKeys(value: unknown): string[] {
   return Array.isArray(value) ? value.filter((key): key is string => typeof key === 'string') : [];
 }
 
+export interface StoredTranslation {
+  readonly translation: string;
+  readonly primary: boolean;
+}
+
 interface SavedTranslation {
   key: string;
   translation: string;
@@ -28,7 +33,7 @@ export class TranslationStore {
   async get(
     entries: readonly { key: string; primary?: string }[],
     includePreview = true,
-  ): Promise<(string | null)[]> {
+  ): Promise<(StoredTranslation | null)[]> {
     try {
       for (;;) {
         const writes = this.writes;
@@ -39,12 +44,14 @@ export class TranslationStore {
           ),
         );
         if (writes !== this.writes) continue;
-        return entries.map(
-          ({ key, primary }) =>
-            (primary ? readStoredTranslation(stored[PREFIX + primary]) : null) ??
+        return entries.map(({ key, primary }) => {
+          const primaryText = primary ? readStoredTranslation(stored[PREFIX + primary]) : null;
+          if (primaryText !== null) return { translation: primaryText, primary: true };
+          const text =
             readStoredTranslation(stored[PREFIX + key]) ??
-            (primary && includePreview ? readStoredTranslation(stored[PREVIEW + key]) : null),
-        );
+            (primary && includePreview ? readStoredTranslation(stored[PREVIEW + key]) : null);
+          return text !== null ? { translation: text, primary: false } : null;
+        });
       }
     } catch {
       return entries.map(() => null);

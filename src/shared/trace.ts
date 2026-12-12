@@ -1,5 +1,7 @@
+import { readProviderKind } from './caption-translation';
 import { t } from './i18n';
 import { supportedLanguage, type Language } from './languages';
+import type { ProviderKind } from './settings';
 export const TRACE_ATTRIBUTE = 'data-subline-trace';
 export const TRACE_REFRESH_ATTRIBUTE = 'data-subline-trace-refresh';
 export const TRACE_WORKER_ATTRIBUTE = 'data-subline-trace-worker';
@@ -23,6 +25,7 @@ export interface TraceRequest {
   text?: string;
   language?: Language;
   targetLanguage?: string;
+  provider?: ProviderKind;
 }
 
 export type TraceEvent = Record<string, string | number | boolean | null>;
@@ -65,6 +68,10 @@ export function readTraceRequest(message: object): TraceEvent {
   if ('targetLanguage' in message && typeof message.targetLanguage === 'string') {
     const language = supportedLanguage(message.targetLanguage);
     if (language) event.targetLanguage = language;
+  }
+  if ('provider' in message) {
+    const provider = readProviderKind(message.provider);
+    if (provider) event.provider = provider;
   }
   return event;
 }

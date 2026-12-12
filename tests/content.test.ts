@@ -27,7 +27,10 @@ beforeEach(() => {
     sendMessage: vi.fn((message: { type: string }) =>
       Promise.resolve({
         ok: true,
-        data: message.type === 'settings' ? settings : '第一句译文',
+        data:
+          message.type === 'settings'
+            ? settings
+            : { translation: '第一句译文', provider: 'openai' },
       }),
     ),
     onMessage: { addListener: vi.fn() },

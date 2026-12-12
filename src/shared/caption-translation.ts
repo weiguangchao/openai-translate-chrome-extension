@@ -1,5 +1,24 @@
+import type { ProviderKind } from './settings';
+
+export interface TranslatedCaption {
+  readonly translation: string;
+  readonly provider: ProviderKind;
+}
+
+export function readProviderKind(value: unknown): ProviderKind | null {
+  return value === 'openai' || value === 'microsoft' ? value : null;
+}
+
 export function readStoredTranslation(value: unknown): string | null {
   if (typeof value !== 'string') return null;
   const translation = value.trim();
   return translation && translation.length <= 5000 ? translation : null;
+}
+
+export function readTranslatedCaption(value: unknown): TranslatedCaption | null {
+  if (!value || typeof value !== 'object') return null;
+  const { translation, provider } = value as Record<string, unknown>;
+  const text = readStoredTranslation(translation);
+  const kind = readProviderKind(provider);
+  return text !== null && kind !== null ? { translation: text, provider: kind } : null;
 }

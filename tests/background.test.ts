@@ -50,7 +50,7 @@ it('answers cache-only lookups without starting model work and reuses background
     send({ type: 'translate', captionLanguage: 'en', pageTitle: 'Video title', text: 'Hello' }),
   ).resolves.toEqual({
     ok: true,
-    data: '你好',
+    data: { translation: '你好', provider: 'openai' },
   });
   await expect(
     send({
@@ -62,7 +62,7 @@ it('answers cache-only lookups without starting model work and reuses background
     }),
   ).resolves.toEqual({
     ok: true,
-    data: '你好',
+    data: { translation: '你好', provider: 'openai' },
   });
   expect(fetch).toHaveBeenCalledTimes(1);
 });
@@ -96,10 +96,19 @@ it('keeps translations of identical text apart by caption language and page titl
         cacheOnly,
         ...identity,
       });
-    await expect(translate(first)).resolves.toEqual({ ok: true, data: '第一译文' });
+    await expect(translate(first)).resolves.toEqual({
+      ok: true,
+      data: { translation: '第一译文', provider: 'openai' },
+    });
     await expect(translate(second, true)).resolves.toEqual({ ok: true, data: null });
-    await expect(translate(second)).resolves.toEqual({ ok: true, data: '第二译文' });
-    await expect(translate(first, true)).resolves.toEqual({ ok: true, data: '第一译文' });
+    await expect(translate(second)).resolves.toEqual({
+      ok: true,
+      data: { translation: '第二译文', provider: 'openai' },
+    });
+    await expect(translate(first, true)).resolves.toEqual({
+      ok: true,
+      data: { translation: '第一译文', provider: 'openai' },
+    });
     expect(fetch).toHaveBeenCalledTimes(2);
     const prompts = fetch.mock.calls.map(([, init]) => JSON.parse(init.body).messages[0].content);
     expect(prompts).toEqual(titles.map((title) => expect.stringContaining(title)));
@@ -197,7 +206,7 @@ it('keeps credentials in the background and rejects content-script requests to u
       text: 'Hello',
       settings: { apiKey: 'page-key', baseUrl: 'https://untrusted.example' },
     }),
-  ).resolves.toEqual({ ok: true, data: '你好' });
+  ).resolves.toEqual({ ok: true, data: { translation: '你好', provider: 'openai' } });
   expect(fetch.mock.calls[0][0]).toBe('https://api.openai.com/v1/chat/completions');
   expect(fetch.mock.calls[0][1].headers.Authorization).toBe('Bearer trusted-secret');
 });
@@ -353,7 +362,7 @@ it('shares one translation between duplicate captions across messages', async ()
     }),
   ).resolves.toEqual({
     ok: true,
-    data: '完整译文',
+    data: { translation: '完整译文', provider: 'openai' },
   });
   expect(fetch).toHaveBeenCalledTimes(1);
 });
@@ -400,7 +409,10 @@ it('updates each setting scope with the correct in-flight lifetime', async () =>
     finish(providerReply(['Original.'], () => '原来的译文'));
     if (abort) await expect(pending, name).resolves.toMatchObject({ ok: false });
     else {
-      await expect(pending, name).resolves.toEqual({ ok: true, data: '原来的译文' });
+      await expect(pending, name).resolves.toEqual({
+        ok: true,
+        data: { translation: '原来的译文', provider: 'openai' },
+      });
       await expect(
         send({
           type: 'translate',
@@ -412,7 +424,7 @@ it('updates each setting scope with the correct in-flight lifetime', async () =>
         name,
       ).resolves.toEqual({
         ok: true,
-        data: '原来的译文',
+        data: { translation: '原来的译文', provider: 'openai' },
       });
     }
     expect(fetch, name).toHaveBeenCalledTimes(1);
@@ -449,7 +461,10 @@ it('retains shared work when only one consuming platform is disabled', async () 
   await vi.waitFor(() => expect(chrome.tabs.sendMessage).toHaveBeenCalledTimes(1), wait);
   expect(signal.aborted).toBe(false);
   finish(providerReply(['Shared.'], () => '共享译文'));
-  await expect(x).resolves.toEqual({ ok: true, data: '共享译文' });
+  await expect(x).resolves.toEqual({
+    ok: true,
+    data: { translation: '共享译文', provider: 'openai' },
+  });
   await youtube;
   expect(fetch).toHaveBeenCalledTimes(1);
 });
@@ -511,7 +526,7 @@ it('keeps translations in session storage, without the API key, for a restarted 
     send({ type: 'translate', captionLanguage: 'en', pageTitle: 'Video title', text: 'Hello' }),
   ).resolves.toEqual({
     ok: true,
-    data: '你好',
+    data: { translation: '你好', provider: 'openai' },
   });
   await vi.waitFor(() => expect([...session.values()]).toContain('你好'));
   expect(JSON.stringify([...session])).not.toContain('trusted-secret');
@@ -540,7 +555,7 @@ it('keeps translations in session storage, without the API key, for a restarted 
     }),
   ).resolves.toEqual({
     ok: true,
-    data: '你好',
+    data: { translation: '你好', provider: 'openai' },
   });
   for (const { text } of invalid)
     await expect(
@@ -663,11 +678,18 @@ it('recovers the stopped current caption while its old cacheOnly or active reque
     await vi.waitFor(() => expect(sent(true)).toContain('Current'), wait);
     answer(true);
     await vi.advanceTimersByTimeAsync(0);
-    expect(received).toContainEqual({ type: 'translation', translation: '微软 Current' });
+    expect(received).toContainEqual({
+      type: 'translation',
+      translation: '微软 Current',
+      provider: 'microsoft',
+    });
     expect(original).toBeUndefined();
     answer(false);
     await Promise.all([work, lookup]);
-    expect(original).toEqual({ ok: true, data: 'OpenAI Current' });
+    expect(original).toEqual({
+      ok: true,
+      data: { translation: 'OpenAI Current', provider: 'openai' },
+    });
     const next = send(window(10, batch('B')));
     await vi.waitFor(() => expect(sent(false)).toContain('B0'), wait);
     expect(sent(true)).toEqual([...batch('A'), 'Current']);
@@ -719,7 +741,7 @@ it('runs Microsoft beside OpenAI again after a seek until OpenAI covers the new 
       text: 'X0',
       cacheOnly: true,
     }),
-  ).resolves.toEqual({ ok: true, data: 'OpenAI X0' });
+  ).resolves.toEqual({ ok: true, data: { translation: 'OpenAI X0', provider: 'openai' } });
   await vi.advanceTimersByTimeAsync(0);
   expect([...session.values()]).toContain('OpenAI X0');
   expect([...session.values()]).not.toContain('微软 X0');
@@ -838,7 +860,11 @@ it('stops Microsoft during sliding-window playback once OpenAI catches up and st
             });
             vi.mocked(chrome.runtime.onConnect.addListener).mock.calls[0][0](pair.server);
             await vi.advanceTimersByTimeAsync(0);
-            expect(received).toContainEqual({ type: 'translation', translation: `微软 ${text}` });
+            expect(received).toContainEqual({
+              type: 'translation',
+              translation: `微软 ${text}`,
+              provider: 'microsoft',
+            });
             await expect(
               send({
                 type: 'translate',
@@ -846,7 +872,10 @@ it('stops Microsoft during sliding-window playback once OpenAI catches up and st
                 pageTitle: 'Video title',
                 text,
               }),
-            ).resolves.toEqual({ ok: true, data: `微软 ${text}` });
+            ).resolves.toEqual({
+              ok: true,
+              data: { translation: `微软 ${text}`, provider: 'microsoft' },
+            });
             expect(microsoftRequests).toBe(beforeReuseMicrosoft);
           }
         }
@@ -1043,9 +1072,15 @@ it('keeps Microsoft for the new window when the landing finishes before the seek
     const prepared = send({ ...landing, landing: true });
     await vi.waitFor(() => expect(sent(false)).toContain('Landing'), wait);
     answer(false);
-    await expect(prepared).resolves.toEqual({ ok: true, data: 'OpenAI Landing' });
+    await expect(prepared).resolves.toEqual({
+      ok: true,
+      data: { translation: 'OpenAI Landing', provider: 'openai' },
+    });
 
-    await expect(send(landing)).resolves.toEqual({ ok: true, data: 'OpenAI Landing' });
+    await expect(send(landing)).resolves.toEqual({
+      ok: true,
+      data: { translation: 'OpenAI Landing', provider: 'openai' },
+    });
     const seeked = send(window(600, batch('X')));
     await vi.advanceTimersByTimeAsync(providerSendWindowMs);
     await vi.waitFor(() => expect(sent(true)).toEqual([...batch('A'), ...batch('X')]), wait);
@@ -1072,7 +1107,7 @@ it('takes OpenAI translations from the cache after a seek and asks Microsoft onl
   await send({ type: 'prefetch-hold', time: 0 });
   await expect(
     send({ type: 'translate', captionLanguage: 'en', pageTitle: 'Video title', text: 'B0' }),
-  ).resolves.toEqual({ ok: true, data: 'OpenAI B0' });
+  ).resolves.toEqual({ ok: true, data: { translation: 'OpenAI B0', provider: 'openai' } });
   const cached = batch('B').slice(0, 4);
   const back = send(window(0, [...cached, ...batch('C')]));
   await vi.advanceTimersByTimeAsync(providerSendWindowMs);
@@ -1099,7 +1134,10 @@ it('keeps a Microsoft translation only in temporary session entries until OpenAI
   });
   await vi.waitFor(() => expect(sent(true)).toEqual(['Hello']), wait);
   answer(true);
-  await expect(pending).resolves.toEqual({ ok: true, data: '微软 Hello' });
+  await expect(pending).resolves.toEqual({
+    ok: true,
+    data: { translation: '微软 Hello', provider: 'microsoft' },
+  });
   await vi.advanceTimersByTimeAsync(0);
   expect(
     [...session]
@@ -1121,7 +1159,7 @@ it('keeps a Microsoft translation only in temporary session entries until OpenAI
   expect(cached).toBeUndefined();
   answer(false);
   await lookup;
-  expect(cached).toEqual({ ok: true, data: 'OpenAI Hello' });
+  expect(cached).toEqual({ ok: true, data: { translation: 'OpenAI Hello', provider: 'openai' } });
   await vi.advanceTimersByTimeAsync(0);
   expect([...session.values()]).toContain('OpenAI Hello');
   expect([...session.values()]).not.toContain('微软 Hello');
@@ -1151,7 +1189,10 @@ it('reuses a Microsoft fallback from session storage only within the current win
   session.set(previewKey, '会话中的临时译文');
   await expect(
     send({ type: 'translate', captionLanguage: 'en', pageTitle: 'Video title', text: 'A0' }),
-  ).resolves.toEqual({ ok: true, data: '会话中的临时译文' });
+  ).resolves.toEqual({
+    ok: true,
+    data: { translation: '会话中的临时译文', provider: 'microsoft' },
+  });
   expect(sent(true)).toEqual(batch('A'));
   answer(false);
   await expect(first).resolves.toEqual({ ok: true, data: openai(batch('A')) });
@@ -1189,7 +1230,10 @@ it('shows the Microsoft translation while the OpenAI send window is full', async
     text: 'Now',
   });
   answer(true);
-  await expect(shown).resolves.toEqual({ ok: true, data: '微软 Now' });
+  await expect(shown).resolves.toEqual({
+    ok: true,
+    data: { translation: '微软 Now', provider: 'microsoft' },
+  });
   expect(sent(false)).toEqual(['Now', 'Soon', 'Later']);
   answer(false);
   await expect(prefetched).resolves.toEqual({
@@ -1280,7 +1324,7 @@ it('keeps the DOM landing fallback queued when a pre-seek OpenAI result finishes
   await vi.advanceTimersByTimeAsync(providerSendWindowMs);
   expect(sent(true)).toContain('Landing');
   answer(true);
-  await expect(landing).resolves.toBe('微软 Landing');
+  await expect(landing).resolves.toEqual({ translation: '微软 Landing', provider: 'microsoft' });
   queue.reset();
 });
 
@@ -1319,7 +1363,7 @@ it('keeps Microsoft enabled when a visible result finishes during a prefetch loo
   ]);
   await vi.advanceTimersByTimeAsync(0);
   answer(false);
-  await expect(shown).resolves.toBe('OpenAI Visible');
+  await expect(shown).resolves.toEqual({ translation: 'OpenAI Visible', provider: 'openai' });
   resume();
   await vi.advanceTimersByTimeAsync(0);
   expect(sent(true)).toContain('Upcoming');
@@ -1343,4 +1387,28 @@ it('replies with errors in the saved interface language and follows its changes'
     await new Promise((resolve) => setImmediate(resolve));
   }
   await expect(send(request)).resolves.toEqual(expected);
+});
+
+it('assigns distinct batch IDs and providers across OpenAI and Microsoft queues', async () => {
+  vi.useFakeTimers();
+  vi.stubGlobal('chrome', { storage: { session: sessionStorage() } });
+  const { HybridTranslationQueue } = await import('../src/extension/queue');
+  const events: Record<string, unknown>[] = [];
+  const queue = new HybridTranslationQueue(undefined, (event) => events.push(event));
+  const settings: CaptionTranslationSettings = {
+    ...dualSettings,
+    captionLanguage: 'en',
+    pageTitle: 'Video title',
+  };
+  const { answer } = dualProvider();
+  const pending = queue.request('1:0', settings, 'Hybrid');
+  await vi.advanceTimersByTimeAsync(0);
+  answer(true);
+  await expect(pending).resolves.toEqual({ translation: '微软 Hybrid', provider: 'microsoft' });
+  answer(false);
+  await vi.advanceTimersByTimeAsync(0);
+  const batches = events.filter((event) => event.e === 'batch');
+  expect(batches.map((event) => event.provider).sort()).toEqual(['microsoft', 'openai']);
+  expect(new Set(batches.map((event) => event.id)).size).toBe(2);
+  queue.reset();
 });
