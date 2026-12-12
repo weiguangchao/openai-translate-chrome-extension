@@ -731,6 +731,292 @@ it('runs Microsoft beside OpenAI again after a seek until OpenAI covers the new 
   expect(sent(true)).toEqual([...batch('A'), ...batch('X')]);
 });
 
+it('stops Microsoft during sliding-window playback once OpenAI catches up and stays stopped at 2x', async () => {
+  for (const { rate, openaiDelayMs } of [
+    { rate: 1, openaiDelayMs: 3000 },
+    { rate: 2, openaiDelayMs: 5000 },
+  ]) {
+    vi.useRealTimers();
+    vi.resetModules();
+    const { playbackCues, timedCaptions } = await import('../src/core/timeline');
+    const cues = timedCaptions(
+      Array.from({ length: 120 }, (_, index) => ({
+        startTime: index * 2.5,
+        endTime: (index + 1) * 2.5,
+        text: `Rate ${rate} Cue ${index + 1}.`,
+      })),
+    );
+    const session = new Map<string, unknown>();
+    let openaiRequests = 0;
+    let microsoftRequests = 0;
+    let steadyMicrosoftRequests = 0;
+    let phase: 'opening' | 'steady' | 'seek' = 'opening';
+    const openaiDone = new Set<string>();
+    const fetch = vi.fn((url: string, init: RequestInit) => {
+      const microsoft = url.startsWith(MICROSOFT_ORIGIN);
+      const texts = microsoft
+        ? (JSON.parse(init.body as string) as string[])
+        : requestedTexts(init);
+      if (microsoft) {
+        microsoftRequests++;
+        if (phase === 'steady') steadyMicrosoftRequests++;
+      } else {
+        openaiRequests++;
+      }
+      const delay = microsoft ? 200 : openaiDelayMs;
+      return new Promise<Response>((resolve, reject) => {
+        const timer = setTimeout(() => {
+          if (!microsoft) for (const text of texts) openaiDone.add(text);
+          resolve(
+            microsoft
+              ? Response.json(
+                  texts.map((text) => ({
+                    translations: [{ text: `微软 ${text}`, to: 'zh-Hans' }],
+                  })),
+                )
+              : providerReply(texts, (text) => `OpenAI ${text}`),
+          );
+        }, delay);
+        init.signal?.addEventListener('abort', () => {
+          clearTimeout(timer);
+          reject(new DOMException('Aborted', 'AbortError'));
+        });
+      });
+    });
+    vi.stubGlobal('fetch', fetch);
+    const send = await loadBackground(dualSettings, session);
+    const stepWallMs = Math.round(1000 / rate);
+    let reusedPreviewText: string | undefined;
+    for (let videoTime = 0; videoTime <= 120; videoTime++) {
+      if (videoTime === 45) phase = 'steady';
+      void send({
+        type: 'prefetch',
+        captionLanguage: 'en',
+        pageTitle: 'Video title',
+        time: videoTime,
+        rate,
+        cues: playbackCues(cues, videoTime),
+      });
+      await vi.advanceTimersByTimeAsync(stepWallMs);
+      if (rate === 2 && !reusedPreviewText && openaiDone.size >= 15) {
+        const previewEntry = [...session.entries()].find(
+          ([key, value]) =>
+            key.startsWith('subline.translation.preview:') &&
+            typeof value === 'string' &&
+            value.startsWith('微软 '),
+        );
+        if (previewEntry) {
+          const text = (previewEntry[1] as string).slice('微软 '.length);
+          if (!openaiDone.has(text)) {
+            reusedPreviewText = text;
+            expect([...session.values()]).not.toContain('微软 Rate 2 Cue 3.');
+            const beforeReuseMicrosoft = microsoftRequests;
+            const state = await send({ type: 'settings' });
+            const revision = (state.data as { translationRevision: string }).translationRevision;
+            const pair = portPair(
+              RECOVERY_PORT +
+                JSON.stringify({
+                  type: 'translate',
+                  text,
+                  captionLanguage: 'en',
+                  pageTitle: 'Video title',
+                  revision,
+                  paused: false,
+                }),
+              {
+                id: 'extension-id',
+                url: 'https://www.youtube.com/watch?v=example',
+                frameId: 0,
+                tab: { id: 1 } as chrome.tabs.Tab,
+              },
+            );
+            const received: unknown[] = [];
+            pair.client.onMessage.addListener((message) => {
+              received.push(message);
+              if (message.type === 'sync')
+                pair.client.postMessage({ type: 'sync-state', paused: false });
+            });
+            vi.mocked(chrome.runtime.onConnect.addListener).mock.calls[0][0](pair.server);
+            await vi.advanceTimersByTimeAsync(0);
+            expect(received).toContainEqual({ type: 'translation', translation: `微软 ${text}` });
+            await expect(
+              send({
+                type: 'translate',
+                captionLanguage: 'en',
+                pageTitle: 'Video title',
+                text,
+              }),
+            ).resolves.toEqual({ ok: true, data: `微软 ${text}` });
+            expect(microsoftRequests).toBe(beforeReuseMicrosoft);
+          }
+        }
+      }
+    }
+    if (rate === 2) {
+      expect(reusedPreviewText).toBeDefined();
+      expect([...session.values()]).not.toContain(`微软 ${reusedPreviewText}`);
+      expect([...session.values()]).toContain(`OpenAI ${reusedPreviewText}`);
+    }
+    expect(microsoftRequests, `rate=${rate} opening should use Microsoft`).toBeGreaterThan(0);
+    expect(openaiRequests, `rate=${rate} should send OpenAI requests`).toBeGreaterThan(0);
+    expect(
+      steadyMicrosoftRequests,
+      `rate=${rate} steady playback must not send Microsoft prefetch requests`,
+    ).toBe(0);
+
+    phase = 'seek';
+    const beforeSeekMicrosoft = microsoftRequests;
+    await send({ type: 'prefetch-hold', time: 200 });
+    void send({
+      type: 'prefetch',
+      captionLanguage: 'en',
+      pageTitle: 'Video title',
+      time: 200,
+      rate,
+      cues: playbackCues(cues, 200),
+    });
+    await vi.advanceTimersByTimeAsync(providerSendWindowMs);
+    expect(microsoftRequests, `rate=${rate} seek should re-enable Microsoft`).toBeGreaterThan(
+      beforeSeekMicrosoft,
+    );
+    for (let videoTime = 201; videoTime <= 270; videoTime++) {
+      if (videoTime === 245) phase = 'steady';
+      void send({
+        type: 'prefetch',
+        captionLanguage: 'en',
+        pageTitle: 'Video title',
+        time: videoTime,
+        rate,
+        cues: playbackCues(cues, videoTime),
+      });
+      await vi.advanceTimersByTimeAsync(stepWallMs);
+    }
+    expect(
+      steadyMicrosoftRequests,
+      `rate=${rate} steady playback after seek must stop Microsoft again`,
+    ).toBe(0);
+  }
+});
+
+it('keeps Microsoft active across silent intros, OpenAI failures, and partial post-seek completion', async () => {
+  const { playbackCues, timedCaptions } = await import('../src/core/timeline');
+  const { sent, answer } = dualProvider();
+  const send = await loadBackground(dualSettings);
+
+  const introCues = timedCaptions([{ startTime: 45, endTime: 48, text: 'After intro.' }]);
+  await send({
+    type: 'prefetch',
+    captionLanguage: 'en',
+    pageTitle: 'Video title',
+    time: 0,
+    rate: 1,
+    cues: playbackCues(introCues, 0),
+  });
+  expect(sent(true)).toEqual([]);
+  const entered = send({
+    type: 'prefetch',
+    captionLanguage: 'en',
+    pageTitle: 'Video title',
+    time: 30,
+    rate: 1,
+    cues: playbackCues(introCues, 30),
+  });
+  await vi.waitFor(() => expect(sent(true)).toEqual(['After intro.']), wait);
+  answer(false);
+  answer(true);
+  await entered;
+
+  await send({ type: 'prefetch-hold', time: 100 });
+  const pendingOpenAI: {
+    texts: string[];
+    resolve: (response: Response) => void;
+  }[] = [];
+  const microsoftSent: string[][] = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((url: string, init: RequestInit) => {
+      if (url.startsWith(MICROSOFT_ORIGIN)) {
+        const texts = JSON.parse(init.body as string) as string[];
+        microsoftSent.push(texts);
+        return Promise.resolve(
+          Response.json(
+            texts.map((text) => ({ translations: [{ text: `微软 ${text}`, to: 'zh-Hans' }] })),
+          ),
+        );
+      }
+      const texts = requestedTexts(init);
+      return new Promise<Response>((resolve) => pendingOpenAI.push({ texts, resolve }));
+    }),
+  );
+
+  const failBatch = send(window(100, batch('F')));
+  await vi.waitFor(() => expect(pendingOpenAI).toHaveLength(1), wait);
+  await vi.waitFor(() => expect(microsoftSent).toEqual([batch('F')]), wait);
+  pendingOpenAI[0].resolve(new Response('', { status: 500 }));
+  await failBatch;
+
+  const afterFail = send(window(100, [...batch('F'), ...batch('G')]));
+  await vi.advanceTimersByTimeAsync(providerSendWindowMs);
+  await vi.waitFor(() => expect(microsoftSent.flat()).toContain('G0'), wait);
+  await afterFail;
+
+  await vi.advanceTimersByTimeAsync(15_000);
+  const recovered = send(window(120, batch('R')));
+  await vi.waitFor(() => expect(pendingOpenAI).toHaveLength(2), wait);
+  await vi.waitFor(() => expect(microsoftSent.flat()).toContain('R0'), wait);
+  pendingOpenAI[1].resolve(providerReply(pendingOpenAI[1].texts, (text) => `OpenAI ${text}`));
+  await recovered;
+
+  const postRecovery = send(window(120, batch('S')));
+  await vi.waitFor(() => expect(pendingOpenAI).toHaveLength(3), wait);
+  const microsoftBeforePostRecovery = microsoftSent.length;
+  pendingOpenAI[2].resolve(providerReply(pendingOpenAI[2].texts, (text) => `OpenAI ${text}`));
+  await postRecovery;
+  expect(microsoftSent).toHaveLength(microsoftBeforePostRecovery);
+
+  await send({ type: 'prefetch-hold', time: 300 });
+  const imminent = { text: 'P-now', start: 300.5, end: 302 };
+  const partialCues = [imminent, ...packedCues(batch('P'), 305)];
+  const postSeek = send({
+    type: 'prefetch',
+    captionLanguage: 'en',
+    pageTitle: 'Video title',
+    time: 300,
+    rate: 1,
+    cues: partialCues,
+  });
+  await vi.waitFor(() => expect(pendingOpenAI).toHaveLength(5), wait);
+  await vi.waitFor(() => expect(microsoftSent.flat()).toContain('P0'), wait);
+  const imminentOpenAI = pendingOpenAI.find((item) => item.texts.includes('P-now'))!;
+  const restOpenAI = pendingOpenAI.find((item) => item.texts.includes('P0'))!;
+  imminentOpenAI.resolve(providerReply(imminentOpenAI.texts, (text) => `OpenAI ${text}`));
+  await vi.advanceTimersByTimeAsync(0);
+  const nextWhilePartial = send({
+    type: 'prefetch',
+    captionLanguage: 'en',
+    pageTitle: 'Video title',
+    time: 300,
+    rate: 1,
+    cues: [...partialCues, ...packedCues(batch('Q'), 310)],
+  });
+  await vi.advanceTimersByTimeAsync(providerSendWindowMs);
+  await vi.waitFor(() => expect(microsoftSent.flat()).toContain('Q0'), wait);
+  restOpenAI.resolve(providerReply(restOpenAI.texts, (text) => `OpenAI ${text}`));
+  const extraOpenAI = pendingOpenAI.find((item) => item.texts.includes('Q0'))!;
+  extraOpenAI.resolve(providerReply(extraOpenAI.texts, (text) => `OpenAI ${text}`));
+  await Promise.all([postSeek, nextWhilePartial]);
+  const microsoftBeforeAfterPostSeek = microsoftSent.length;
+  const steadyAfterPostSeek = send(window(300, batch('Z')));
+  await vi.waitFor(
+    () => expect(pendingOpenAI.some((item) => item.texts.includes('Z0'))).toBe(true),
+    wait,
+  );
+  const steadyOpenAI = pendingOpenAI.find((item) => item.texts.includes('Z0'))!;
+  steadyOpenAI.resolve(providerReply(steadyOpenAI.texts, (text) => `OpenAI ${text}`));
+  await steadyAfterPostSeek;
+  expect(microsoftSent).toHaveLength(microsoftBeforeAfterPostSeek);
+});
+
 it('keeps Microsoft for the new window when the landing finishes before the seek ends', async () => {
   for (const inFlight of [false, true]) {
     vi.useRealTimers();
