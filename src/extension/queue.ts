@@ -46,8 +46,11 @@ interface Consumer {
   current?: string;
   packs: Pack[];
   snapshot: readonly SnapshotCue[];
+  translated: Set<string>;
+  settings?: CaptionTranslationSettings;
   paused?: boolean;
   held?: boolean;
+  stopped?: boolean;
   recovery?: boolean;
   checked?: boolean;
   synced?: boolean;
@@ -58,6 +61,7 @@ interface Consumer {
 export class TranslationQueue {
   private jobs = new Map<string, Job>();
   private consumers = new Map<string, Consumer>();
+  private catchUp = new Map<string, { target: Set<string>; translated: boolean }>();
   private backoff: { until: number; error: Error } | undefined;
   private failed = new Map<string, Error>();
   private samples: number[] = [];
@@ -69,7 +73,13 @@ export class TranslationQueue {
     private store = new TranslationStore(),
     private trace: (event: TraceEvent) => void = () => {},
     private fallbackAllowed: () => boolean = () => true,
+    private onCaughtUp?: (consumer: string) => void,
+    private onWindowSync?: (consumer: string) => void,
   ) {}
+
+  keyFor(settings: CaptionTranslationSettings, text: string): string {
+    return this.key(settings, text);
+  }
 
   private key(settings: CaptionTranslationSettings, text: string): string {
     return JSON.stringify([...translationIdentity(settings), text]);
@@ -98,6 +108,7 @@ export class TranslationQueue {
     const state: Consumer = this.consumers.get(consumer) ?? {
       packs: [],
       snapshot: [],
+      translated: new Set(),
       time: 0,
       rate: 1,
     };
@@ -124,6 +135,59 @@ export class TranslationQueue {
     return state?.snapshot.length ? state : undefined;
   }
 
+  untranslated(
+    consumer: string,
+  ): { settings: CaptionTranslationSettings; texts: string[] } | undefined {
+    const state = this.consumers.get(consumer);
+    if (!state || state.held || !state.checked || !state.settings || !state.snapshot.length)
+      return undefined;
+    const texts = state.snapshot
+      .filter(({ key }) => !state.translated.has(key))
+      .map(({ cue }) => cue.text);
+    return texts.length ? { settings: state.settings, texts } : undefined;
+  }
+
+  async retainedPreview(
+    consumer: string,
+    settings: CaptionTranslationSettings,
+    text: string,
+    fallback: CaptionTranslationSettings,
+  ): Promise<string | null> {
+    if (!this.fallbackAllowed()) return null;
+    const state = this.consumers.get(consumer);
+    if (!state?.stopped) return null;
+    const key = this.key(settings, text);
+    if (!state.snapshot.some((item) => item.key === key)) return null;
+    const pending = this.jobs.get(key);
+    if (pending?.sent) return pending.promise.catch(() => null);
+    const [translation] = await this.store.get([{ key, primary: this.key(fallback, text) }], true);
+    return this.fallbackAllowed() ? translation : null;
+  }
+
+  retainOnly(consumer: string, keys: ReadonlySet<string>): void {
+    const state = this.consumers.get(consumer);
+    if (!state) return;
+    const snapshot = state.snapshot.filter(({ key }) => keys.has(key));
+    if (state.stopped && snapshot.length === state.snapshot.length) return;
+    if (!snapshot.length) {
+      this.consumers.delete(consumer);
+    } else {
+      this.consumers.set(consumer, {
+        ...state,
+        current: undefined,
+        held: true,
+        stopped: true,
+        checked: false,
+        packs: [],
+        translated: new Set(),
+        snapshot,
+      });
+    }
+    this.prune('keep');
+    this.retainWindow();
+    this.drain();
+  }
+
   async prefetch(
     consumer: string,
     settings: CaptionTranslationSettings,
@@ -134,9 +198,11 @@ export class TranslationQueue {
   ): Promise<(string | null)[]> {
     if (!cues.length) {
       this.consumers.delete(consumer);
+      this.catchUp.delete(consumer);
       this.prune('abort');
       this.retainWindow();
       this.drain();
+      this.onWindowSync?.(consumer);
       return Promise.resolve([]);
     }
     const previous = this.consumers.get(consumer);
@@ -149,7 +215,10 @@ export class TranslationQueue {
         : undefined,
       packs: [],
       snapshot,
+      translated: new Set(),
+      settings,
       paused: previous?.paused,
+      checked: false,
       time,
       rate,
     };
@@ -164,6 +233,10 @@ export class TranslationQueue {
       })),
     );
     if (this.consumers.get(consumer) !== state) return cues.map(() => null);
+    state.checked = true;
+    snapshot.forEach(({ key }, index) => {
+      if (cached[index] !== null) state.translated.add(key);
+    });
     const open = snapshot.filter(
       ({ key }, index) =>
         cached[index] === null && !this.failed.has(key) && !this.jobs.get(key)?.controller,
@@ -195,6 +268,8 @@ export class TranslationQueue {
         });
       });
     this.drain();
+    this.checkCatchUp(consumer);
+    this.onWindowSync?.(consumer);
     return Promise.all(
       snapshot.map(
         ({ key }, index) => cached[index] ?? this.jobs.get(key)?.promise.catch(() => null) ?? null,
@@ -203,6 +278,7 @@ export class TranslationQueue {
   }
 
   hold(consumer: string, time: number): void {
+    this.catchUp.delete(consumer);
     const state = this.consumers.get(consumer);
     if (!state) return;
     this.consumers.set(consumer, {
@@ -210,7 +286,10 @@ export class TranslationQueue {
       time,
       current: undefined,
       held: true,
+      stopped: false,
+      checked: false,
       packs: [],
+      translated: new Set(),
       snapshot: state.snapshot.filter(
         ({ key, cue }) => cue.start <= time && time < cue.end && this.jobs.get(key)?.sent,
       ),
@@ -221,7 +300,10 @@ export class TranslationQueue {
   }
 
   release(consumers: readonly string[]): void {
-    for (const consumer of consumers) this.consumers.delete(consumer);
+    for (const consumer of consumers) {
+      this.consumers.delete(consumer);
+      this.catchUp.delete(consumer);
+    }
     this.prune('abort');
     this.retainWindow();
     this.drain();
@@ -268,6 +350,7 @@ export class TranslationQueue {
         : {
             packs: [],
             snapshot: [],
+            translated: new Set(),
             time: 0,
             rate: 1,
             paused,
@@ -332,6 +415,7 @@ export class TranslationQueue {
 
   reset(): void {
     this.consumers.clear();
+    this.catchUp.clear();
     this.samples = [];
     this.prune('abort');
     this.backoff = undefined;
@@ -366,6 +450,63 @@ export class TranslationQueue {
     this.samples.push(ms);
     if (this.samples.length > latencySampleLimit * 4)
       this.samples.splice(0, this.samples.length - latencySampleLimit * 4);
+  }
+
+  private noteTranslated(key: string): void {
+    if (!this.onCaughtUp && !this.onWindowSync) return;
+    for (const [consumer, state] of this.consumers) {
+      const inSnapshot = state.snapshot.some((item) => item.key === key);
+      const entry = this.catchUp.get(consumer);
+      const inTarget = entry?.target.has(key) ?? false;
+      if (!inSnapshot && !inTarget) continue;
+      if (inSnapshot) state.translated.add(key);
+      if (entry) {
+        entry.target.delete(key);
+        if (!state.held) entry.translated = true;
+      }
+      this.checkCatchUp(consumer);
+      if (state.checked && !state.held) this.onWindowSync?.(consumer);
+    }
+  }
+
+  private checkCatchUp(consumer: string): void {
+    if (!this.onCaughtUp) return;
+    const state = this.consumers.get(consumer);
+    if (!state || state.held || !state.checked || !state.snapshot.length) return;
+    const remaining = state.snapshot.filter(({ key }) => !state.translated.has(key));
+    const keyByCue = new Map(remaining.map(({ cue, key }) => [cue, key]));
+    const needed = planPlayback({
+      time: state.time,
+      rate: state.rate,
+      cues: remaining.map(({ cue }) => cue),
+      samples: this.samples,
+    });
+    const neededKeys = needed.flatMap((pack) => pack.cues.map((cue) => keyByCue.get(cue)!));
+    const entry = this.catchUp.get(consumer);
+    if (entry) {
+      for (const key of entry.target) {
+        const inSnapshot = state.snapshot.some((item) => item.key === key);
+        if (state.translated.has(key) || (!inSnapshot && !this.jobs.has(key)))
+          entry.target.delete(key);
+      }
+    }
+    if ((!entry || (!entry.target.size && !entry.translated)) && neededKeys.length) {
+      this.catchUp.set(consumer, {
+        target: new Set(neededKeys),
+        translated: entry?.translated ?? false,
+      });
+    }
+    if (!state.translated.size) return;
+    if (!needed.length) {
+      this.onCaughtUp(consumer);
+      return;
+    }
+    const current = this.catchUp.get(consumer);
+    if (!current || !current.translated || current.target.size > 0) return;
+    if (neededKeys.some((key) => this.failed.has(key))) return;
+    const typical = typicalLatency(this.samples) / 1000;
+    if (slackSeconds(needed[0].cues[0].start, state.time, state.rate) >= 2 * typical)
+      this.onCaughtUp(consumer);
   }
 
   private enqueue(
@@ -425,17 +566,19 @@ export class TranslationQueue {
     return job;
   }
 
-  private wanted(): Set<string> {
+  private wanted(includeStopped = true): Set<string> {
     return new Set(
-      [...this.consumers.values()].flatMap((state) => [
-        ...(state.current ? [state.current] : []),
-        ...state.snapshot.map(({ key }) => key),
-      ]),
+      [...this.consumers.values()]
+        .filter((state) => includeStopped || !state.stopped)
+        .flatMap((state) => [
+          ...(state.current ? [state.current] : []),
+          ...state.snapshot.map(({ key }) => key),
+        ]),
     );
   }
 
   private prune(sent: 'keep' | 'abort'): void {
-    const wanted = this.wanted();
+    const wanted = this.wanted(false);
     for (const [key, job] of this.jobs) {
       if (wanted.has(key) || (job.sent && sent === 'keep')) continue;
       this.jobs.delete(key);
@@ -538,7 +681,10 @@ export class TranslationQueue {
     const predictedMs = typicalLatency(this.samples);
     const elapsed = () => Date.now() - (sentAt ?? created);
     const finish = (result: 'ok' | 'invalid' | 'timeout' | 'error' | 'aborted') => {
-      if (result === 'ok' && sentAt !== undefined) this.noteSample(elapsed());
+      if (result === 'ok' && sentAt !== undefined) {
+        this.noteSample(elapsed());
+        for (const consumer of this.consumers.keys()) this.checkCatchUp(consumer);
+      }
       this.trace({ e: 'done', id, ms: elapsed(), result });
     };
     const reject = (failure: Error) => {
@@ -579,6 +725,7 @@ export class TranslationQueue {
         if (this.jobs.get(job.key) !== job) return;
         this.jobs.delete(job.key);
         job.resolve(translation);
+        this.noteTranslated(job.key);
         this.drain();
       });
     };
@@ -682,7 +829,15 @@ export class HybridTranslationQueue {
     private readonly microsoftAllowed: () => boolean = () => true,
   ) {
     this.microsoft = new TranslationQueue(store, trace, microsoftAllowed);
-    this.openai = new TranslationQueue(store, trace);
+    this.openai = new TranslationQueue(
+      store,
+      trace,
+      () => true,
+      (consumer) => this.stopMicrosoft(consumer),
+      (consumer) => {
+        if (this.microsoftStopped.has(consumer)) this.syncMicrosoftPreviews(consumer);
+      },
+    );
   }
 
   lookup(settings: CaptionTranslationSettings, text: string): Promise<string | null> {
@@ -737,10 +892,16 @@ export class HybridTranslationQueue {
         if (!this.openai.prefetchWindow(consumer)) this.stopMicrosoft(consumer);
       },
     });
-    const microsoft =
-      this.microsoftAllowed() && !this.microsoftStopped.has(consumer)
-        ? this.microsoft.request(consumer, microsoftSettings, text, { fallback: settings })
-        : Promise.reject(new Error('Microsoft fallback is not authorized.'));
+    const microsoft = !this.microsoftAllowed()
+      ? Promise.reject(new Error('Microsoft fallback is not authorized.'))
+      : this.microsoftStopped.has(consumer)
+        ? this.microsoft
+            .retainedPreview(consumer, microsoftSettings, text, settings)
+            .then((translation) => {
+              if (translation === null) throw new Error('Microsoft fallback is not authorized.');
+              return translation;
+            })
+        : this.microsoft.request(consumer, microsoftSettings, text, { fallback: settings });
     return firstTranslation(openai, microsoft);
   }
 
@@ -755,23 +916,15 @@ export class HybridTranslationQueue {
       return this.microsoft.prefetch(consumer, settings, cues, time, rate);
     const microsoftSettings = { ...settings, provider: 'microsoft' as const };
     const openai = this.openai.prefetch(consumer, settings, cues, time, rate);
-    const window = this.openai.prefetchWindow(consumer);
     const microsoft =
       !cues.length || !this.microsoftAllowed() || this.microsoftStopped.has(consumer)
         ? Promise.resolve<(string | null)[]>([])
         : this.microsoft.prefetch(consumer, microsoftSettings, cues, time, rate, {
             fallback: settings,
           });
-    return Promise.all([openai, microsoft]).then(([openaiResults, microsoftResults]) => {
-      if (
-        window &&
-        this.openai.prefetchWindow(consumer) === window &&
-        openaiResults.length &&
-        openaiResults.every((translation) => translation !== null)
-      )
-        this.stopMicrosoft(consumer);
-      return cues.map((_, index) => openaiResults[index] ?? microsoftResults[index] ?? null);
-    });
+    return Promise.all([openai, microsoft]).then(([openaiResults, microsoftResults]) =>
+      cues.map((_, index) => openaiResults[index] ?? microsoftResults[index] ?? null),
+    );
   }
 
   hold(consumer: string, time: number): void {
@@ -807,10 +960,23 @@ export class HybridTranslationQueue {
     this.microsoftStopped.clear();
   }
 
+  private syncMicrosoftPreviews(consumer: string): void {
+    const pending = this.openai.untranslated(consumer);
+    if (!pending) {
+      this.microsoft.retainOnly(consumer, new Set());
+      return;
+    }
+    const microsoftSettings = { ...pending.settings, provider: 'microsoft' as const };
+    this.microsoft.retainOnly(
+      consumer,
+      new Set(pending.texts.map((text) => this.microsoft.keyFor(microsoftSettings, text))),
+    );
+  }
+
   private stopMicrosoft(consumer: string): void {
     if (this.microsoftStopped.has(consumer)) return;
     this.microsoftStopped.add(consumer);
-    this.microsoft.hold(consumer, 0);
+    this.syncMicrosoftPreviews(consumer);
   }
 }
 

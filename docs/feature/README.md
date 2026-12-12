@@ -92,7 +92,7 @@ Source references: [endpoint and settings validation](../../src/shared/settings.
 
 The user can also enable "I agree to also send subtitle text to Microsoft so translations can appear sooner". Saving this setting requests site access for Microsoft as well. Microsoft requests send source captions, the source language, and the target language to `edge.microsoft.com`; results in a batch correspond to captions in input order.
 
-Subline can then request translations from OpenAI and Microsoft at the same time. The first valid result can supply the current caption. OpenAI continues its work. Once OpenAI has translated every caption in the current prefetch window, further Microsoft prefetch requests stop until seeking allows them again for the new position.
+Subline can then request translations from OpenAI and Microsoft at the same time. The first valid result can supply the current caption. OpenAI continues its work. Once OpenAI has translated the planned prefetch window, or finished its initial window and built enough translated headroom ahead during continuous playback, further Microsoft prefetch requests stop until seeking allows them again for the new position.
 
 Resuming playback can request one temporary Microsoft translation for the current caption when it still lacks a result, even if Microsoft prefetch has stopped. This first checks the cache and reuses pending work. It leaves the OpenAI request running and does not restart Microsoft prefetch for upcoming captions. Each displayed caption attempts this recovery once; pauses suspend unsent recovery work. Leaving the caption, changing its source or configuration, or finishing the caption closes the recovery subscription. A later failure cannot replace an already displayed translation.
 
