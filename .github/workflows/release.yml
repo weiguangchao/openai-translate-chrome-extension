@@ -51,11 +51,25 @@ jobs:
       - run: npm run verify
       - name: Package
         run: cd dist && zip -qr "../$ARCHIVE" .
+      - name: Write release notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "VERSION_NUMBER=${VERSION#v}" >> "$GITHUB_ENV"
+          previous="$(git describe --tags --abbrev=0 --match 'v*.*.*' "$VERSION^" 2>/dev/null || true)"
+          node scripts/release-notes.mjs write \
+            --repository "$GITHUB_REPOSITORY" \
+            --tag "$VERSION" \
+            --ref "$GITHUB_SHA" \
+            ${previous:+--previous-tag "$previous" --highlights .github/release-highlights.json} \
+            --output release-notes.md
+          cat release-notes.md >> "$GITHUB_STEP_SUMMARY"
       - uses: softprops/action-gh-release@v3
         with:
+          name: Subline ${{ env.VERSION_NUMBER }}
+          body_path: release-notes.md
           files: ${{ env.ARCHIVE }}
           fail_on_unmatched_files: true
-          generate_release_notes: true
       - name: Publish to Chrome Web Store
         env:
           GCP_SA_KEY: ${{ secrets.GCP_SA_KEY }}
