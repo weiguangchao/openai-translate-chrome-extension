@@ -40,7 +40,3 @@ A caption is what Subline translates and shows. A sentence at or below `captionD
 ### Segment
 
 A segment is `segmentCaptions` consecutive captions, numbered from zero and recorded in traces as `seg`. It only labels the timeline and doesn't decide Provider requests: each request carries up to `translationBatchLimit` upcoming captions within `packSpanSeconds` of video, whichever segments they belong to.
-
-## Product features
-
-[The product feature documentation](docs/feature/README.md) describes current user-facing behavior, settings, translation services and data handling. Update it when a change alters that behavior.
