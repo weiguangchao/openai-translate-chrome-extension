@@ -1,6 +1,6 @@
 # Subline
 
-Subline is a Chrome Manifest V3 extension that shows bilingual subtitles on YouTube and X. It translates existing video captions through Microsoft Translate or the user's OpenAI-compatible API and caches translations for replay. The project uses TypeScript, React, and Vite and has no backend.
+Subline is a Chrome Manifest V3 extension that shows bilingual subtitles on YouTube and X. It translates existing video captions through the user's OpenAI-compatible API, optionally with temporary Microsoft translations, and caches translations for replay. The project uses TypeScript, React, and Vite and has no backend.
 
 `npm run verify` runs what CI runs. ESLint, `scripts/check-*.mjs` and the tests enforce the project's rules, and their messages say what to do.
 
@@ -12,6 +12,12 @@ Subline is a Chrome Manifest V3 extension that shows bilingual subtitles on YouT
 - UI changes need before/after images embedded in the PR body.
 - Upload PR evidence to GitHub. Never commit PR-only screenshots or other PR-only assets into the repo.
 - When babysitting: call `watch_pull_request` and end your turn. T3 Code wakes you on checks, comments, or conflicts. Do not poll or sleep. Verify each bot finding against the source, fix real ones, dismiss false positives with a written reason. Stay quiet when nothing is new. Stop when the bots are green on the latest commit.
+
+## Releases
+
+1. On a branch from main, run `npm version X.Y.Z --no-git-tag-version` and set the same version in `public/manifest.json`.
+2. Run `node scripts/release-notes.mjs changes --repository weiguangchao/openai-translate-chrome-extension --tag vX.Y.Z --ref HEAD --previous-tag <latest v* tag>` and do what it says.
+3. Run `npm run verify` and open the release PR. The developer tags the merge commit; the tag publishes to GitHub Releases and the Chrome Web Store.
 
 ## Judgment calls
 

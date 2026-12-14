@@ -1,0 +1,20 @@
+{
+  "version": "0.1.5",
+  "highlights": [
+    {
+      "label": "OpenAI-compatible API required",
+      "detail": "Microsoft Translate is no longer a main service; set up an OpenAI-compatible API under Translation service to keep translating.",
+      "changes": ["#182"]
+    },
+    {
+      "label": "Interface language",
+      "detail": "Choose Simplified Chinese, Traditional Chinese, English, or Japanese for the interface under General.",
+      "changes": ["#176"]
+    },
+    {
+      "label": "Faster captions after seeking",
+      "detail": "The caption you jump to shows its translation in about half the time.",
+      "changes": ["#181"]
+    }
+  ]
+}
