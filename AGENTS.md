@@ -4,6 +4,10 @@ Subline is a Chrome Manifest V3 extension that shows bilingual subtitles on YouT
 
 `npm run verify` runs what CI runs. ESLint, `scripts/check-*.mjs` and the tests enforce the project's rules, and their messages say what to do.
 
+## Preferences
+
+- Read and follow `.agents/skills/typescript-best-practices/SKILL.md` when reading or editing any .ts or .tsx file.
+
 ## Pull requests
 
 - Never make a PR unless the developer explicitly asks you to do so.
