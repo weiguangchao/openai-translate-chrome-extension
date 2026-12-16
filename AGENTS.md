@@ -16,8 +16,7 @@ Subline is a Chrome Manifest V3 extension that shows bilingual subtitles on YouT
 ## Releases
 
 1. On a branch from main, run `npm version X.Y.Z --no-git-tag-version` and set the same version in `public/manifest.json`.
-2. Run `node scripts/release-notes.mjs changes --repository weiguangchao/openai-translate-chrome-extension --tag vX.Y.Z --ref HEAD --previous-tag <latest v* tag>` and do what it says.
-3. Run `npm run verify` and open the release PR. The developer tags the merge commit; the tag publishes to GitHub Releases and the Chrome Web Store.
+2. Run `npm run verify` and open the release PR. The developer tags the merge commit; the tag generates the release notes and publishes to GitHub Releases and the Chrome Web Store.
 
 ## Judgment calls
 

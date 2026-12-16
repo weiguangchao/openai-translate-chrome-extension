@@ -1,12 +1,15 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
+  SUMMARY_INSTRUCTIONS,
   assembleNotes,
+  buildSummaryInput,
+  completionsUrl,
   countContributors,
   formatSummary,
-  readHighlights,
+  readHighlightsResponse,
   releaseEntries,
   releaseHeader,
-  changeList,
+  summarize,
 } from '../scripts/release-notes.mjs';
 
 const pullRequest = (title, login = 'dev', extra = {}) => ({
@@ -17,6 +20,11 @@ const pullRequest = (title, login = 'dev', extra = {}) => ({
   changedFiles: 1,
   author: { __typename: 'User', login, name: null },
   ...extra,
+});
+
+const chatResponse = (content, finishReason = 'stop', usage = undefined) => ({
+  choices: [{ finish_reason: finishReason, message: { content } }],
+  ...(usage ? { usage } : {}),
 });
 
 describe('release notes', () => {
@@ -32,10 +40,10 @@ describe('release notes', () => {
         [8, pullRequest('fix(x): keep the language (#8)')],
       ]),
     );
-    expect(entries.map(({ id, subject }) => [id, subject])).toEqual([
-      ['#7', 'feat(ui): interface language (#7)'],
-      ['#8', 'fix(x): keep the language (#8)'],
-      ['ccccccc', 'chore: direct push'],
+    expect(entries.map(({ subject }) => subject)).toEqual([
+      'feat(ui): interface language (#7)',
+      'fix(x): keep the language (#8)',
+      'chore: direct push',
     ]);
   });
 
@@ -55,12 +63,12 @@ describe('release notes', () => {
     expect(countContributors(entries)).toBe(2);
   });
 
-  it('lists each change by id with trimmed pull request prose', () => {
+  it('numbers user-facing entries by 1-based position with trimmed pull request prose', () => {
     const entries = releaseEntries(
       [
         { sha: '1', subject: 'feat: a (#1)', authorName: 'Dev' },
-        { sha: 'abcdef12', subject: 'chore: b', authorName: 'Dev' },
         { sha: 'fedcba98', subject: 'fix(skills): c', authorName: 'Dev' },
+        { sha: 'abcdef12', subject: 'chore: b', authorName: 'Dev' },
       ],
       new Map([
         [
@@ -71,9 +79,126 @@ describe('release notes', () => {
         ],
       ]),
     );
-    expect(changeList(entries)).toBe(
-      '[#1] feat: a (#1) [+1 -0, 1 files]\n  > Why it matters.\n[abcdef1] chore: b',
+    expect(buildSummaryInput(entries)).toBe(
+      '[1] feat: a (#1) [+1 -0, 1 files]\n  > Why it matters.\n[3] chore: b',
     );
+  });
+
+  it('builds the chat completions URL from a base URL', () => {
+    expect(completionsUrl('https://api.openai.com/v1')).toBe(
+      'https://api.openai.com/v1/chat/completions',
+    );
+    expect(completionsUrl('https://proxy.example.com/v1/// ')).toBe(
+      'https://proxy.example.com/v1/chat/completions',
+    );
+  });
+
+  it('reads valid highlights from a completed chat completions response', () => {
+    const highlights = readHighlightsResponse(
+      chatResponse(
+        JSON.stringify({
+          highlights: [
+            { label: 'Interface language ', detail: ' Choose a language. ', commits: [1] },
+            { label: 'Faster seeking', detail: 'Captions land sooner.', commits: [2, 3] },
+          ],
+        }),
+      ),
+    );
+    expect(highlights).toEqual([
+      { label: 'Interface language', detail: 'Choose a language.', commits: [1] },
+      { label: 'Faster seeking', detail: 'Captions land sooner.', commits: [2, 3] },
+    ]);
+  });
+
+  it('rejects incomplete or malformed chat completions responses', () => {
+    const validBody = JSON.stringify({
+      highlights: [{ label: 'A', detail: 'B', commits: [1] }],
+    });
+    expect(readHighlightsResponse(chatResponse(validBody, 'length'))).toBeNull();
+    expect(readHighlightsResponse(chatResponse('not json'))).toBeNull();
+    expect(readHighlightsResponse(chatResponse(JSON.stringify({})))).toBeNull();
+    expect(
+      readHighlightsResponse(
+        chatResponse(JSON.stringify({ highlights: [{ label: 'A', detail: 'B', commits: [] }] })),
+      ),
+    ).toBeNull();
+    expect(
+      readHighlightsResponse(
+        chatResponse(
+          JSON.stringify({ highlights: [{ label: 'A', detail: 'B', commits: ['#1'] }] }),
+        ),
+      ),
+    ).toBeNull();
+  });
+
+  it('calls the OpenAI-compatible chat completions API with JSON mode', async () => {
+    const payload = chatResponse(
+      JSON.stringify({
+        highlights: [{ label: 'Interface language', detail: 'Choose a language.', commits: [1] }],
+      }),
+      'stop',
+      { prompt_tokens: 120, completion_tokens: 30 },
+    );
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => payload,
+    });
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    try {
+      const result = await summarize(
+        '[1] feat(ui): interface language (#176)',
+        {
+          baseUrl: 'https://api.example.com/v1/',
+          apiKey: 'sk-test-key',
+          model: 'gpt-4o-mini',
+        },
+        fetchMock,
+      );
+      expect(result).toEqual([
+        { label: 'Interface language', detail: 'Choose a language.', commits: [1] },
+      ]);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      const [url, init] = fetchMock.mock.calls[0];
+      expect(url).toBe('https://api.example.com/v1/chat/completions');
+      expect(init.method).toBe('POST');
+      expect(init.headers).toEqual({
+        Authorization: 'Bearer sk-test-key',
+        'Content-Type': 'application/json',
+      });
+      expect(JSON.parse(init.body)).toEqual({
+        model: 'gpt-4o-mini',
+        response_format: { type: 'json_object' },
+        messages: [
+          { role: 'system', content: SUMMARY_INSTRUCTIONS },
+          {
+            role: 'user',
+            content:
+              'Choose highlights as JSON from these commits:\n[1] feat(ui): interface language (#176)',
+          },
+        ],
+      });
+    } finally {
+      logSpy.mockRestore();
+    }
+  });
+
+  it('throws on missing API config or non-OK HTTP responses', async () => {
+    await expect(
+      summarize('[1] feat: a', { baseUrl: '', apiKey: 'k', model: 'm' }),
+    ).rejects.toThrow('OPENAI_BASE_URL');
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 401,
+      statusText: 'Unauthorized',
+      text: async () => 'invalid key',
+    });
+    await expect(
+      summarize(
+        '[1] feat: a',
+        { baseUrl: 'https://api.example.com/v1', apiKey: 'bad', model: 'm' },
+        fetchMock,
+      ),
+    ).rejects.toThrow('401 Unauthorized: invalid key');
   });
 
   it('formats highlights and counts uncovered fixes and performance work', () => {
@@ -85,39 +210,30 @@ describe('release notes', () => {
       'chore: e',
       'fix(skills,ci): f',
       'fix(ci,ui): g',
-    ].map((subject, index) => ({ id: `#${index + 1}`, subject }));
-    const highlights = readHighlights(
-      JSON.stringify({
-        version: '0.1.5',
-        highlights: [
-          { label: 'Interface language.', detail: 'Choose a language.', changes: ['#1'] },
-          { label: 'Faster seeking', detail: 'Captions land sooner.', changes: ['#2'] },
-        ],
-      }),
-      'v0.1.5',
-    );
+    ].map((subject) => ({ subject }));
+    const highlights = [
+      { label: 'Interface language.', detail: 'Choose a language.', commits: [1] },
+      { label: 'Faster seeking', detail: 'Captions land sooner.', commits: [2] },
+    ];
     expect(formatSummary(entries, highlights)).toBe(
       '- **Interface language.** Choose a language.\n- **Faster seeking.** Captions land sooner.\n\n### Plus 3 more bug fixes.',
     );
     expect(formatSummary(entries, [])).toBe('**4 bug fixes and performance improvements.**');
-    expect(formatSummary([{ id: '#1', subject: 'perf: a' }], [])).toBe(
-      '**1 performance improvement.**',
-    );
+    expect(formatSummary([{ subject: 'perf: a' }], [])).toBe('**1 performance improvement.**');
+    expect(formatSummary([{ subject: 'chore: docs' }], [])).toBe('');
   });
 
-  it('rejects highlights the release cannot trust', () => {
-    const file = (highlights, version = '0.1.5') => JSON.stringify({ version, highlights });
-    expect(() => readHighlights(file([]), 'v0.1.6')).toThrow('not v0.1.6');
-    expect(() =>
-      readHighlights(file([{ label: 'A', detail: 'B', changes: [] }]), 'v0.1.5'),
-    ).toThrow('Malformed');
-    expect(() => readHighlights('not json', 'v0.1.5')).toThrow();
-    const entries = [{ id: '#1', subject: 'feat: a' }];
-    expect(() => formatSummary(entries, [{ label: 'A', detail: 'B', changes: ['#2'] }])).toThrow(
-      'unknown change #2',
-    );
-    const eight = Array.from({ length: 8 }, () => ({ label: 'A', detail: 'B', changes: ['#1'] }));
-    expect(() => formatSummary(entries, eight)).toThrow('At most 7');
+  it('caps highlights at seven and returns null when citing unknown or internal commits', () => {
+    const entries = [{ subject: 'feat: a' }, { subject: 'fix(skills): internal' }];
+    expect(formatSummary(entries, [{ label: 'A', detail: 'B', commits: [99] }])).toBeNull();
+    expect(formatSummary(entries, [{ label: 'A', detail: 'B', commits: [2] }])).toBeNull();
+    const eight = Array.from({ length: 8 }, (_, index) => ({
+      label: `Item ${index + 1}`,
+      detail: 'Detail.',
+      commits: [1],
+    }));
+    const formatted = formatSummary(entries, eight);
+    expect(formatted.split('\n')).toHaveLength(7);
   });
 
   it('puts the header first and folds the full changelog', () => {
