@@ -3,11 +3,17 @@ import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'n
 import path from 'node:path';
 
 const problems = [];
+const vendored = existsSync('skills-lock.json')
+  ? Object.keys(JSON.parse(readFileSync('skills-lock.json', 'utf8')).skills).map(
+      (name) => `.agents/skills/${name}/`,
+    )
+  : [];
 const tracked = execFileSync('git', ['ls-files', '-co', '--exclude-standard', '*.md'], {
   encoding: 'utf8',
 })
   .split('\n')
-  .filter((file) => file && existsSync(file) && !file.startsWith('node_modules/'));
+  .filter((file) => file && existsSync(file) && !file.startsWith('node_modules/'))
+  .filter((file) => !vendored.some((prefix) => file.startsWith(prefix)));
 const agents = readFileSync('AGENTS.md', 'utf8');
 const agentFacing = tracked.filter((file) => /^(AGENTS\.md|docs\/|\.agents\/)/.test(file));
 
