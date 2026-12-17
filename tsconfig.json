@@ -20,6 +20,8 @@
     "e2e",
     "scripts/test-projects.ts",
     "vite.config.ts",
-    "playwright.config.ts"
+    "playwright.config.ts",
+    "oxlint.config.ts",
+    "oxfmt.config.ts"
   ]
 }

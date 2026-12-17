@@ -1,12 +1,9 @@
-import {
-  RECOVERY_PORT,
-  recoveryRequest,
-  type RecoveryRequest,
-  type RecoveryEvent,
-} from '../shared/recovery';
-import { platformForUrl, type PlatformId } from '../shared/platforms';
-import type { Settings } from '../shared/settings';
-import type { HybridTranslationQueue } from './queue';
+import { platformForUrl } from "../shared/platforms";
+import type { PlatformId } from "../shared/platforms";
+import { RECOVERY_PORT, recoveryRequest } from "../shared/recovery";
+import type { RecoveryRequest, RecoveryEvent } from "../shared/recovery";
+import type { Settings } from "../shared/settings";
+import type { HybridTranslationQueue } from "./queue";
 
 interface Subscription {
   port: chrome.runtime.Port;
@@ -22,20 +19,37 @@ interface Subscription {
 }
 
 export class RecoveryPorts {
-  private records = new Map<string, Subscription>();
+  private readonly records = new Map<string, Subscription>();
+  private readonly queue: HybridTranslationQueue;
+  private readonly ready: Promise<unknown>;
+  private readonly settings: () => Settings;
+  private readonly revision: () => string;
+  private readonly allowed: (platform: PlatformId) => boolean;
 
   constructor(
-    private queue: HybridTranslationQueue,
-    private ready: Promise<unknown>,
-    private settings: () => Settings,
-    private revision: () => string,
-    private allowed: (platform: PlatformId) => boolean,
-  ) {}
+    queue: HybridTranslationQueue,
+    ready: Promise<unknown>,
+    settings: () => Settings,
+    revision: () => string,
+    allowed: (platform: PlatformId) => boolean
+  ) {
+    this.queue = queue;
+    this.ready = ready;
+    this.settings = settings;
+    this.revision = revision;
+    this.allowed = allowed;
+  }
 
   connect = (port: chrome.runtime.Port): void => {
-    if (!port.name.startsWith(RECOVERY_PORT)) return;
+    if (!port.name.startsWith(RECOVERY_PORT)) {
+      return;
+    }
     const platform = platformForUrl(port.sender?.url);
-    if (!platform || port.sender?.id !== chrome.runtime.id || port.sender.tab?.id === undefined) {
+    if (
+      !platform ||
+      port.sender?.id !== chrome.runtime.id ||
+      port.sender.tab?.id === undefined
+    ) {
       port.disconnect();
       return;
     }
@@ -58,41 +72,66 @@ export class RecoveryPorts {
       synced: false,
       closed: false,
     };
-    port.onDisconnect.addListener(() => this.close(record));
+    port.onDisconnect.addListener(() => {
+      this.close(record);
+    });
     port.onMessage.addListener((message: unknown) => {
-      if (!this.current(record) || !message || typeof message !== 'object') return;
-      const type = 'type' in message ? message.type : undefined;
-      const paused = 'paused' in message ? message.paused : undefined;
-      if ((type !== 'state' && type !== 'sync-state') || typeof paused !== 'boolean') return;
+      if (
+        !this.current(record) ||
+        message === null ||
+        typeof message !== "object"
+      ) {
+        return;
+      }
+      const type = "type" in message ? message.type : undefined;
+      const paused = "paused" in message ? message.paused : undefined;
+      if (
+        (type !== "state" && type !== "sync-state") ||
+        typeof paused !== "boolean"
+      ) {
+        return;
+      }
       record.paused = paused;
-      if (type === 'sync-state') record.synced = true;
+      if (type === "sync-state") {
+        record.synced = true;
+      }
       this.queue.recoveryState(record.child, paused, record.synced);
     });
     const previous = this.records.get(parent);
     const transfer =
-      previous &&
+      previous !== undefined &&
       previous.document === record.document &&
       JSON.stringify({ ...previous.request, paused: false }) ===
         JSON.stringify({ ...request, paused: false });
-    if (previous) this.close(previous, !transfer);
+    if (previous) {
+      this.close(previous, !transfer);
+    }
     this.records.set(parent, record);
     this.queue.recoveryState(record.child, request.paused, false);
-    if (!this.post(record, { type: 'sync' })) return;
+    if (!this.post(record, { type: "sync" })) {
+      return;
+    }
     void this.start(record);
   };
 
   closeParent(parent: string): void {
     const record = this.records.get(parent);
-    if (record) this.close(record);
+    if (record) {
+      this.close(record);
+    }
   }
 
   closeDocument(parent: string, document?: string): void {
     const record = this.records.get(parent);
-    if (record && record.document !== document) this.close(record);
+    if (record && record.document !== document) {
+      this.close(record);
+    }
   }
 
   closeAll(): void {
-    for (const record of this.records.values()) this.close(record);
+    for (const record of this.records.values()) {
+      this.close(record);
+    }
   }
 
   private current(record: Subscription): boolean {
@@ -103,14 +142,17 @@ export class RecoveryPorts {
     return (
       this.current(record) &&
       record.request.revision === this.revision() &&
-      this.settings().provider === 'openai' &&
+      this.settings().provider === "openai" &&
       this.allowed(record.platform)
     );
   }
 
   private post(record: Subscription, event: RecoveryEvent): boolean {
-    if (!this.current(record)) return false;
+    if (!this.current(record)) {
+      return false;
+    }
     try {
+      // oxlint-disable-next-line unicorn/require-post-message-target-origin -- chrome.runtime.Port.postMessage takes only a message argument
       record.port.postMessage(event);
       return true;
     } catch {
@@ -122,7 +164,9 @@ export class RecoveryPorts {
   private async start(record: Subscription): Promise<void> {
     try {
       await this.ready;
-      if (!this.valid(record)) return;
+      if (!this.valid(record)) {
+        return;
+      }
       const settings = {
         ...this.settings(),
         captionLanguage: record.request.captionLanguage,
@@ -135,43 +179,63 @@ export class RecoveryPorts {
         record.paused,
         record.synced,
         (signal) => {
-          if (!this.current(record)) return;
-          record.unbind?.();
-          const expired = () => queueMicrotask(() => this.close(record));
-          signal.addEventListener('abort', expired, { once: true });
-          record.unbind = () => signal.removeEventListener('abort', expired);
-          try {
-            record.port.postMessage({ type: 'sent' } satisfies RecoveryEvent);
-          } catch {
-            queueMicrotask(() => this.close(record));
+          if (!this.current(record)) {
+            return;
           }
-          if (signal.aborted) expired();
+          record.unbind?.();
+          const expired = () => {
+            queueMicrotask(() => {
+              this.close(record);
+            });
+          };
+          signal.addEventListener("abort", expired, { once: true });
+          record.unbind = () => {
+            signal.removeEventListener("abort", expired);
+          };
+          try {
+            // oxlint-disable-next-line unicorn/require-post-message-target-origin -- chrome.runtime.Port.postMessage takes only a message argument
+            record.port.postMessage({ type: "sent" } satisfies RecoveryEvent);
+          } catch {
+            queueMicrotask(() => {
+              this.close(record);
+            });
+          }
+          if (signal.aborted) {
+            expired();
+          }
         },
-        () => this.valid(record),
+        () => this.valid(record)
       );
-      if (translated !== null && this.valid(record))
+      if (translated !== null && this.valid(record)) {
         this.post(record, {
-          type: 'translation',
+          type: "translation",
           translation: translated.translation,
           provider: translated.provider,
         });
+      }
     } catch {
-      this.post(record, { type: 'ended' });
+      this.post(record, { type: "ended" });
     } finally {
       this.close(record);
     }
   }
 
   private close(record: Subscription, release = true): void {
-    if (record.closed) return;
+    if (record.closed) {
+      return;
+    }
     record.closed = true;
     record.unbind?.();
     if (this.records.get(record.parent) === record) {
       this.records.delete(record.parent);
-      if (release) this.queue.releaseRecovery(record.child);
+      if (release) {
+        this.queue.releaseRecovery(record.child);
+      }
     }
     try {
       record.port.disconnect();
-    } catch {}
+    } catch {
+      // Port may already be disconnected.
+    }
   }
 }

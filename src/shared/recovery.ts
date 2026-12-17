@@ -1,8 +1,9 @@
-import { readTranslatedCaption } from './caption-translation';
-import { readTranslateRequest, type TranslateRequest } from './messages';
-import type { ProviderKind } from './settings';
+import { readTranslatedCaption } from "./caption-translation";
+import { readTranslateRequest } from "./messages";
+import type { TranslateRequest } from "./messages";
+import type { ProviderKind } from "./settings";
 
-export const RECOVERY_PORT = 'subline-recovery:';
+export const RECOVERY_PORT = "subline-recovery:";
 
 export interface RecoveryRequest extends TranslateRequest {
   revision: string;
@@ -10,25 +11,36 @@ export interface RecoveryRequest extends TranslateRequest {
 }
 
 export type RecoveryEvent =
-  | { type: 'sync' | 'sent' | 'ended' }
-  | { type: 'translation'; translation: string; provider: ProviderKind };
+  | { type: "sync" | "sent" | "ended" }
+  | { type: "translation"; translation: string; provider: ProviderKind };
 
-export function recoveryRequest(name: string): RecoveryRequest {
+export const recoveryRequest = (name: string): RecoveryRequest => {
   const value: unknown = JSON.parse(name.slice(RECOVERY_PORT.length));
-  if (!value || typeof value !== 'object') throw new Error('Invalid recovery request');
-  const paused = 'paused' in value ? value.paused : undefined;
-  const revision = 'revision' in value ? value.revision : undefined;
-  if (typeof paused !== 'boolean' || typeof revision !== 'string')
-    throw new Error('Invalid recovery state');
+  if (value === null || typeof value !== "object") {
+    throw new Error("Invalid recovery request");
+  }
+  const paused = "paused" in value ? value.paused : undefined;
+  const revision = "revision" in value ? value.revision : undefined;
+  if (typeof paused !== "boolean" || typeof revision !== "string") {
+    throw new TypeError("Invalid recovery state");
+  }
   return { ...readTranslateRequest(value), paused, revision };
-}
+};
 
-export function recoveryEvent(value: unknown): RecoveryEvent | null {
-  if (!value || typeof value !== 'object') return null;
-  const type = 'type' in value ? value.type : undefined;
-  if (type === 'sync' || type === 'sent' || type === 'ended') return { type };
+export const recoveryEvent = (value: unknown): RecoveryEvent | null => {
+  if (value === null || typeof value !== "object") {
+    return null;
+  }
+  const type = "type" in value ? value.type : undefined;
+  if (type === "sync" || type === "sent" || type === "ended") {
+    return { type };
+  }
   const translated = readTranslatedCaption(value);
-  return type === 'translation' && translated !== null
-    ? { type, translation: translated.translation, provider: translated.provider }
+  return type === "translation" && translated !== null
+    ? {
+        type,
+        translation: translated.translation,
+        provider: translated.provider,
+      }
     : null;
-}
+};

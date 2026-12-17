@@ -5,9 +5,9 @@ export const githubCaptionTrack = {
   events: [
     {
       tStartMs: 0,
-      dDurationMs: 11000,
-      segs: githubCaption.split(' ').map((word, index) => ({
-        utf8: `${index ? ' ' : ''}${word}`,
+      dDurationMs: 11_000,
+      segs: githubCaption.split(" ").map((word, index) => ({
+        utf8: `${index ? " " : ""}${word}`,
         tOffsetMs: index * 250,
       })),
     },
@@ -15,6 +15,6 @@ export const githubCaptionTrack = {
 };
 
 export const githubCommaParts = [
-  'Myself, Mitchell the creator of Ghostie,',
-  githubCaption.slice('Myself, Mitchell the creator of Ghostie, '.length),
+  "Myself, Mitchell the creator of Ghostie,",
+  githubCaption.slice("Myself, Mitchell the creator of Ghostie, ".length),
 ];

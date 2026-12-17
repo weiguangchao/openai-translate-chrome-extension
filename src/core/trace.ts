@@ -1,16 +1,18 @@
-import type { ProviderKind } from '../shared/settings';
+import type { ProviderKind } from "../shared/settings";
 import {
   TRACE_ATTRIBUTE,
   TRACE_REFRESH_ATTRIBUTE,
   TRACE_TEXT_LIMIT,
   TRACE_WORKER_ATTRIBUTE,
-  type TraceRequest,
-  type ViewState,
-} from '../shared/trace';
+} from "../shared/trace";
+import type { TraceRequest, ViewState } from "../shared/trace";
 
 const HEARTBEAT_MS = 2000;
 
-export interface TraceCaption extends Pick<TraceRequest, 'language' | 'targetLanguage'> {
+export interface TraceCaption extends Pick<
+  TraceRequest,
+  "language" | "targetLanguage"
+> {
   readonly text: string;
   readonly cue?: number;
   readonly start?: number;
@@ -19,29 +21,36 @@ export interface TraceCaption extends Pick<TraceRequest, 'language' | 'targetLan
 }
 
 export class TraceReporter {
-  private last = '';
+  private last = "";
   private sentAt = 0;
 
+  private readonly send: (message: TraceRequest) => void;
+  private readonly extensionId: () => string;
+
   constructor(
-    private send: (message: TraceRequest) => void,
-    private extensionId: () => string,
-  ) {}
+    send: (message: TraceRequest) => void,
+    extensionId: () => string
+  ) {
+    this.send = send;
+    this.extensionId = extensionId;
+  }
 
   note(
     video: HTMLVideoElement,
     caption: TraceCaption | null,
     state: ViewState,
-    provider: ProviderKind | null = null,
+    provider: ProviderKind | null = null
   ): void {
     const run = document.documentElement.getAttribute(TRACE_ATTRIBUTE);
-    if (!run) {
-      this.last = '';
+    if (run === null || run.length === 0) {
+      this.last = "";
       return;
     }
     const root = document.documentElement;
     const id = this.extensionId();
-    if (root.getAttribute(TRACE_WORKER_ATTRIBUTE) !== id)
+    if (root.getAttribute(TRACE_WORKER_ATTRIBUTE) !== id) {
       root.setAttribute(TRACE_WORKER_ATTRIBUTE, id);
+    }
     const key = JSON.stringify([
       run,
       root.getAttribute(TRACE_REFRESH_ATTRIBUTE),
@@ -52,18 +61,26 @@ export class TraceReporter {
       video.seeking,
     ]);
     const now = Date.now();
-    if (key === this.last && (video.paused || now - this.sentAt < HEARTBEAT_MS)) return;
+    if (
+      key === this.last &&
+      (video.paused || now - this.sentAt < HEARTBEAT_MS)
+    ) {
+      return;
+    }
     this.last = key;
     this.sentAt = now;
     this.send({
-      type: 'trace',
+      type: "trace",
       run: run.slice(0, 64),
       time: Math.round(video.currentTime * 100) / 100,
       paused: video.paused,
       seeking: video.seeking,
       state,
       ...(provider && { provider }),
-      ...(caption && { ...caption, text: caption.text.slice(0, TRACE_TEXT_LIMIT) }),
+      ...(caption && {
+        ...caption,
+        text: caption.text.slice(0, TRACE_TEXT_LIMIT),
+      }),
     });
   }
 }

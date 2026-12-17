@@ -1,15 +1,22 @@
-import { execFile } from 'node:child_process';
-import { renameSync, writeFileSync } from 'node:fs';
-import { pathToFileURL } from 'node:url';
-import { parseArgs, promisify } from 'node:util';
+import { execFile } from "node:child_process";
+import { renameSync, writeFileSync } from "node:fs";
+import { pathToFileURL } from "node:url";
+import { parseArgs, promisify } from "node:util";
 
 const execFileAsync = promisify(execFile);
 
-const PULL_REQUEST_SUFFIX = /\(#(\d+)\)$/;
-const MERGE_SUBJECT = /^Merge pull request #(\d+) /;
-const KIND = /^(fix|perf)(?:\([^)]*\))?!?:/i;
-const SCOPES = /^[a-z]+\(([^)]*)\)!?:/i;
-const INTERNAL_SCOPES = new Set(['agents', 'ci', 'debug', 'e2e', 'skills', 'test']);
+const PULL_REQUEST_SUFFIX = /\(#(?<number>\d+)\)$/u;
+const MERGE_SUBJECT = /^Merge pull request #(?<number>\d+) /u;
+const KIND = /^(?<kind>fix|perf)(?:\([^)]*\))?!?:/iu;
+const SCOPES = /^[a-z]+\((?<scopes>[^)]*)\)!?:/iu;
+const INTERNAL_SCOPES = new Set([
+  "agents",
+  "ci",
+  "debug",
+  "e2e",
+  "skills",
+  "test",
+]);
 const BODY_LIMIT = 300;
 const HIGHLIGHT_LIMIT = 7;
 const REQUEST_TIMEOUT_MS = 3 * 60 * 1000;
@@ -26,27 +33,32 @@ Each highlight has a short feature name and one sentence of at most 20 words. Sa
 
 Return JSON with a "highlights" array. For each highlight, give "label" (plain text, no final period), "detail" (one sentence), and "commits" (the bracketed input numbers of all commits it covers). Use the subjects and PR descriptions as source material. The release script adds the formatting, count of remaining fixes and performance improvements, and contributor credit.`;
 
-export function pullRequestNumber(subject) {
-  const match = PULL_REQUEST_SUFFIX.exec(subject) ?? MERGE_SUBJECT.exec(subject);
+export const pullRequestNumber = (subject) => {
+  const match =
+    PULL_REQUEST_SUFFIX.exec(subject) ?? MERGE_SUBJECT.exec(subject);
   return match ? Number(match[1]) : undefined;
-}
+};
 
-export function isUserFacing(subject) {
-  const scopes = SCOPES.exec(subject)?.[1]?.split(',');
-  return !scopes?.every((scope) => INTERNAL_SCOPES.has(scope.trim().toLowerCase()));
-}
+export const isUserFacing = (subject) => {
+  const scopes = SCOPES.exec(subject)?.[1]?.split(",");
+  return !scopes?.every((scope) =>
+    INTERNAL_SCOPES.has(scope.trim().toLowerCase())
+  );
+};
 
-export function releaseEntries(commits, pullRequests) {
-  return commits.map((commit) => {
+export const releaseEntries = (commits, pullRequests) =>
+  commits.map((commit) => {
     const number = pullRequestNumber(commit.subject);
-    const pullRequest = number === undefined ? undefined : pullRequests.get(number);
-    if (!pullRequest) return { ...commit, pullRequest };
-    const title = pullRequest.title.replace(PULL_REQUEST_SUFFIX, '').trim();
+    const pullRequest =
+      number === undefined ? undefined : pullRequests.get(number);
+    if (!pullRequest) {
+      return { ...commit, pullRequest };
+    }
+    const title = pullRequest.title.replace(PULL_REQUEST_SUFFIX, "").trim();
     return { ...commit, subject: `${title} (#${number})`, pullRequest };
   });
-}
 
-export function countContributors(entries) {
+export const countContributors = (entries) => {
   const people = new Set();
   const prAuthorNames = new Set();
   const directAuthors = [];
@@ -56,235 +68,293 @@ export function countContributors(entries) {
       directAuthors.push(authorName);
       continue;
     }
-    if (author.__typename === 'Bot' || author.login.endsWith('[bot]')) continue;
+    if (author.__typename === "Bot" || author.login.endsWith("[bot]")) {
+      continue;
+    }
     people.add(author.login);
     prAuthorNames.add(authorName);
-    if (author.name) prAuthorNames.add(author.name);
+    if (author.name) {
+      prAuthorNames.add(author.name);
+    }
   }
-  for (const name of directAuthors)
-    if (!name.endsWith('[bot]') && !prAuthorNames.has(name)) people.add(name);
+  for (const name of directAuthors) {
+    if (!name.endsWith("[bot]") && !prAuthorNames.has(name)) {
+      people.add(name);
+    }
+  }
   return people.size;
-}
+};
 
-function trimBody(body) {
-  const [prose = ''] = body.split(
-    /\n#+\s*(?:Verification|Test|Testing|Screenshots|Before|After)\b/i,
+const trimBody = (body) => {
+  const [prose = ""] = body.split(
+    /\n#+\s*(?:Verification|Test|Testing|Screenshots|Before|After)\b/iu
   );
   const text = prose
-    .split('\n')
-    .filter((line) => line.trim() !== '' && !/^\s*[!|#<]/.test(line))
-    .join(' ')
-    .replace(/\s+/g, ' ')
+    .split("\n")
+    .filter((line) => line.trim() !== "" && !/^\s*[!|#<]/u.test(line))
+    .join(" ")
+    .replaceAll(/\s+/gu, " ")
     .trim();
-  if (text.length <= BODY_LIMIT) return text;
-  return `${text.slice(0, BODY_LIMIT).replace(/[\uD800-\uDBFF]$/, '')}...`;
-}
+  if (text.length <= BODY_LIMIT) {
+    return text;
+  }
+  return `${text.slice(0, BODY_LIMIT).replace(/[\uD800-\uDBFF]$/u, "")}...`;
+};
 
-export function buildSummaryInput(entries) {
-  return entries
+export const buildSummaryInput = (entries) =>
+  entries
     .flatMap(({ subject, pullRequest }, index) => {
-      if (!isUserFacing(subject)) return [];
+      if (!isUserFacing(subject)) {
+        return [];
+      }
       const source = `[${index + 1}] ${subject}`;
-      if (!pullRequest) return [source];
+      if (!pullRequest) {
+        return [source];
+      }
       const line = `${source} [+${pullRequest.additions} -${pullRequest.deletions}, ${pullRequest.changedFiles} files]`;
-      const body = trimBody(pullRequest.body ?? '');
+      const body = trimBody(pullRequest.body ?? "");
       return body ? [line, `  > ${body}`] : [line];
     })
-    .join('\n');
-}
+    .join("\n");
 
-export function completionsUrl(baseUrl) {
-  return `${baseUrl.trim().replace(/\/+$/, '')}/chat/completions`;
-}
+export const completionsUrl = (baseUrl) =>
+  `${baseUrl.trim().replace(/\/+$/u, "")}/chat/completions`;
 
-export function readHighlightsResponse(response) {
+const parseHighlightItem = (item) => {
+  const { label, detail, commits } = item ?? {};
+  const validStrings =
+    typeof label === "string" &&
+    label.trim() !== "" &&
+    typeof detail === "string" &&
+    detail.trim() !== "";
+  const validCommits =
+    Array.isArray(commits) &&
+    commits.length > 0 &&
+    commits.every((id) => Number.isInteger(id));
+  if (!validStrings || !validCommits) {
+    return null;
+  }
+  return { label: label.trim(), detail: detail.trim(), commits };
+};
+
+export const readHighlightsResponse = (response) => {
   const choice = response?.choices?.[0];
-  if (choice?.finish_reason !== 'stop') return null;
+  if (choice?.finish_reason !== "stop") {
+    return null;
+  }
   const content = choice?.message?.content;
-  if (typeof content !== 'string' || !content.trim()) return null;
+  if (typeof content !== "string" || !content.trim()) {
+    return null;
+  }
   let parsed;
   try {
     parsed = JSON.parse(content.trim());
   } catch {
     return null;
   }
-  if (!Array.isArray(parsed?.highlights)) return null;
+  if (!Array.isArray(parsed?.highlights)) {
+    return null;
+  }
   const highlights = [];
   for (const item of parsed.highlights) {
-    const { label, detail, commits } = item ?? {};
-    if (
-      typeof label !== 'string' ||
-      !label.trim() ||
-      typeof detail !== 'string' ||
-      !detail.trim() ||
-      !Array.isArray(commits) ||
-      !commits.length ||
-      !commits.every((id) => Number.isInteger(id))
-    )
+    const parsedItem = parseHighlightItem(item);
+    if (!parsedItem) {
       return null;
-    highlights.push({ label: label.trim(), detail: detail.trim(), commits });
+    }
+    highlights.push(parsedItem);
   }
   return highlights;
-}
+};
 
-export function formatSummary(entries, selected) {
+export const formatSummary = (entries, selected) => {
   const highlights = selected.slice(0, HIGHLIGHT_LIMIT);
   const covered = new Set(highlights.flatMap(({ commits }) => commits));
   for (const id of covered) {
     const entry = entries[id - 1];
-    if (!entry || !isUserFacing(entry.subject)) return null;
+    if (!entry || !isUserFacing(entry.subject)) {
+      return null;
+    }
   }
   const bullets = highlights.map(
-    ({ label, detail }) => `- **${label.replace(/\.$/, '')}.** ${detail}`,
+    ({ label, detail }) => `- **${label.replace(/\.$/u, "")}.** ${detail}`
   );
   const remaining = entries.flatMap(({ subject }, index) =>
     covered.has(index + 1) || !isUserFacing(subject)
       ? []
-      : (KIND.exec(subject)?.[1]?.toLowerCase() ?? []),
+      : (KIND.exec(subject)?.[1]?.toLowerCase() ?? [])
   );
-  if (!remaining.length) return bullets.join('\n');
+  if (!remaining.length) {
+    return bullets.join("\n");
+  }
   const count = remaining.length;
-  let kind = 'bug fixes and performance improvements';
-  if (!remaining.includes('perf')) kind = count === 1 ? 'bug fix' : 'bug fixes';
-  if (!remaining.includes('fix'))
-    kind = count === 1 ? 'performance improvement' : 'performance improvements';
+  let kind = "bug fixes and performance improvements";
+  if (!remaining.includes("perf")) {
+    kind = count === 1 ? "bug fix" : "bug fixes";
+  }
+  if (!remaining.includes("fix")) {
+    kind = count === 1 ? "performance improvement" : "performance improvements";
+  }
   return bullets.length
-    ? `${bullets.join('\n')}\n\n### Plus ${count} more ${kind}.`
+    ? `${bullets.join("\n")}\n\n### Plus ${count} more ${kind}.`
     : `**${count} ${kind}.**`;
-}
+};
 
-export function releaseHeader(version, changes, contributors) {
-  const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
-  return `**v${version.replace(/^v/, '')}** · ${plural(changes, 'change')} from ${plural(contributors, 'contributor')}`;
-}
+const plural = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
 
-export function assembleNotes(header, summary, fullChangelog) {
+export const releaseHeader = (version, changes, contributors) =>
+  `**v${version.replace(/^v/u, "")}** · ${plural(changes, "change")} from ${plural(contributors, "contributor")}`;
+
+export const assembleNotes = (header, summary, fullChangelog) => {
   const folded = `<details>\n<summary>Full changelog</summary>\n\n${fullChangelog.trim()}\n\n</details>\n`;
-  return [header, summary, folded].filter(Boolean).join('\n\n');
-}
+  return [header, summary, folded].filter(Boolean).join("\n\n");
+};
 
-export async function summarize(input, { baseUrl, apiKey, model }, fetchImpl = fetch) {
-  if (!baseUrl?.trim() || !apiKey?.trim() || !model?.trim())
-    throw new Error('OPENAI_BASE_URL, OPENAI_API_KEY, and OPENAI_MODEL are required');
+export const summarize = async (
+  input,
+  { baseUrl, apiKey, model },
+  fetchImpl = fetch
+) => {
+  if (!baseUrl?.trim() || !apiKey?.trim() || !model?.trim()) {
+    throw new Error(
+      "OPENAI_BASE_URL, OPENAI_API_KEY, and OPENAI_MODEL are required"
+    );
+  }
   const response = await fetchImpl(completionsUrl(baseUrl), {
-    method: 'POST',
+    method: "POST",
     headers: {
       Authorization: `Bearer ${apiKey.trim()}`,
-      'Content-Type': 'application/json',
+      "Content-Type": "application/json",
     },
     body: JSON.stringify({
       model: model.trim(),
-      response_format: { type: 'json_object' },
+      response_format: { type: "json_object" },
       messages: [
-        { role: 'system', content: SUMMARY_INSTRUCTIONS },
-        { role: 'user', content: `Choose highlights as JSON from these commits:\n${input}` },
+        { role: "system", content: SUMMARY_INSTRUCTIONS },
+        {
+          role: "user",
+          content: `Choose highlights as JSON from these commits:\n${input}`,
+        },
       ],
     }),
     signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   });
   if (!response.ok) {
-    const detail = (await response.text()).trim().slice(0, 300);
+    const responseText = await response.text();
+    const detail = responseText.trim().slice(0, 300);
     throw new Error(
-      `OpenAI API returned ${response.status} ${response.statusText}${detail ? `: ${detail}` : ''}`,
+      `OpenAI API returned ${response.status} ${response.statusText}${detail ? `: ${detail}` : ""}`
     );
   }
   const data = await response.json();
   console.log(
-    `release summary generated (model=${model.trim()}, inputTokens=${data?.usage?.prompt_tokens ?? '?'}, outputTokens=${data?.usage?.completion_tokens ?? '?'})`,
+    `release summary generated (model=${model.trim()}, inputTokens=${data?.usage?.prompt_tokens ?? "?"}, outputTokens=${data?.usage?.completion_tokens ?? "?"})`
   );
   return readHighlightsResponse(data);
-}
+};
 
-async function run(command, args) {
+const run = async (command, args) => {
   const { stdout } = await execFileAsync(command, args, {
-    encoding: 'utf8',
+    encoding: "utf-8",
     maxBuffer: 64 * 1024 * 1024,
   });
   return stdout;
-}
+};
 
-async function readCommits(range) {
-  const output = await run('git', [
-    'log',
-    '--first-parent',
-    '--reverse',
-    '--format=%H%x1f%s%x1f%an',
+const readCommits = async (range) => {
+  const output = await run("git", [
+    "log",
+    "--first-parent",
+    "--reverse",
+    "--format=%H%x1f%s%x1f%an",
     range,
   ]);
   return output
-    .split('\n')
+    .split("\n")
     .filter(Boolean)
     .map((line) => {
-      const [sha = '', subject = '', authorName = ''] = line.split('\x1f');
+      const [sha = "", subject = "", authorName = ""] = line.split("\u001F");
       return { sha, subject, authorName };
     });
-}
+};
 
-async function readPullRequests(repository, numbers) {
-  const [owner, name] = repository.split('/');
+const readPullRequests = async (repository, numbers) => {
+  const [owner, name] = repository.split("/");
   const pullRequests = new Map();
   for (let start = 0; start < numbers.length; start += 50) {
     const fields = numbers
       .slice(start, start + 50)
       .map(
         (number) =>
-          `pr${number}: pullRequest(number: ${number}) { title body additions deletions changedFiles author { __typename login ... on User { name } } }`,
+          `pr${number}: pullRequest(number: ${number}) { title body additions deletions changedFiles author { __typename login ... on User { name } } }`
       )
-      .join('\n');
+      .join("\n");
     const query = `query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { ${fields} } }`;
-    const response = JSON.parse(
-      await run('gh', [
-        'api',
-        'graphql',
-        '-f',
-        `query=${query}`,
-        '-f',
-        `owner=${owner}`,
-        '-f',
-        `name=${name}`,
-      ]),
-    );
-    for (const [alias, pullRequest] of Object.entries(response.data.repository))
-      if (pullRequest) pullRequests.set(Number(alias.slice(2)), pullRequest);
+    // oxlint-disable-next-line no-await-in-loop -- sequential batched GraphQL requests
+    const raw = await run("gh", [
+      "api",
+      "graphql",
+      "-f",
+      `query=${query}`,
+      "-f",
+      `owner=${owner}`,
+      "-f",
+      `name=${name}`,
+    ]);
+    const response = JSON.parse(raw);
+    for (const [alias, pullRequest] of Object.entries(
+      response.data.repository
+    )) {
+      if (pullRequest) {
+        pullRequests.set(Number(alias.slice(2)), pullRequest);
+      }
+    }
   }
   return pullRequests;
-}
+};
 
-async function readFullChangelog({ repository, tag, ref, previousTag }) {
+const readFullChangelog = async ({ repository, tag, ref, previousTag }) => {
   const args = [
-    'api',
+    "api",
     `repos/${repository}/releases/generate-notes`,
-    '-f',
+    "-f",
     `tag_name=${tag}`,
-    '-f',
+    "-f",
     `target_commitish=${ref}`,
-    '-f',
+    "-f",
     `previous_tag_name=${previousTag}`,
   ];
-  return JSON.parse(await run('gh', args)).body;
-}
+  return JSON.parse(await run("gh", args)).body;
+};
 
 const USAGE = `Usage:
   node scripts/release-notes.mjs --repository owner/name --tag vX.Y.Z [--ref <commit>] --previous-tag vX.Y.Z --output <file>`;
 
-async function main() {
+const main = async () => {
   const { values } = parseArgs({
     options: {
-      repository: { type: 'string' },
-      tag: { type: 'string' },
-      ref: { type: 'string' },
-      'previous-tag': { type: 'string' },
-      output: { type: 'string' },
+      repository: { type: "string" },
+      tag: { type: "string" },
+      ref: { type: "string" },
+      "previous-tag": { type: "string" },
+      output: { type: "string" },
     },
   });
   const { repository, tag, output } = values;
   const ref = values.ref ?? tag;
-  const previousTag = values['previous-tag'];
-  if (!repository || !tag || !ref || !previousTag || !output) throw new Error(USAGE);
+  const previousTag = values["previous-tag"];
+  if (!repository || !tag || !ref || !previousTag || !output) {
+    throw new Error(USAGE);
+  }
 
   const commits = await readCommits(`${previousTag}..${ref}`);
-  if (!commits.length) throw new Error(`No commits in ${previousTag}..${ref}`);
-  const numbers = [...new Set(commits.flatMap(({ subject }) => pullRequestNumber(subject) ?? []))];
+  if (!commits.length) {
+    throw new Error(`No commits in ${previousTag}..${ref}`);
+  }
+  const numbers = [
+    ...new Set(
+      commits.flatMap(({ subject }) => pullRequestNumber(subject) ?? [])
+    ),
+  ];
   const [pullRequests, fullChangelog] = await Promise.all([
     readPullRequests(repository, numbers),
     readFullChangelog({ repository, tag, ref, previousTag }),
@@ -294,7 +364,7 @@ async function main() {
   const header = releaseHeader(tag, entries.length, countContributors(entries));
   const input = buildSummaryInput(entries);
   const selected =
-    input === ''
+    input === ""
       ? []
       : await summarize(input, {
           baseUrl: process.env.OPENAI_BASE_URL,
@@ -309,12 +379,19 @@ async function main() {
 
   writeFileSync(`${output}.tmp`, assembleNotes(header, summary, fullChangelog));
   renameSync(`${output}.tmp`, output);
-  console.log(`release notes written (output=${output}, changes=${entries.length})`);
-}
+  console.log(
+    `release notes written (output=${output}, changes=${entries.length})`
+  );
+};
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  main().catch((error) => {
+if (
+  process.argv[1] &&
+  import.meta.url === pathToFileURL(process.argv[1]).href
+) {
+  try {
+    await main();
+  } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));
     process.exit(1);
-  });
+  }
 }

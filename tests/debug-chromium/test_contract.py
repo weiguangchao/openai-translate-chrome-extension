@@ -42,12 +42,12 @@ class SublineContract(unittest.TestCase):
         self.assertIn("const event: TraceEvent = { run, t: time, state, paused, seeking };", trace)
         for field, value in (("cue", "cue"), ("start", "start"), ("seg", "segment"), ("text", "text")):
             self.assertIn(f"event.{field} = {value}", trace)
-        self.assertIn("printTrace({ e: 'view', tab: consumer,", source("src/extension/background.ts"))
+        self.assertIn('printTrace({ e: "view", tab: consumer,', source("src/extension/background.ts"))
 
     def test_batch_events(self):
         queue = source("src/extension/queue.ts")
         for kind in ("batch", "sent", "first", "done"):
-            self.assertRegex(queue, rf"e: '{kind}',?\s*id")
+            self.assertRegex(queue, rf'e: "{kind}",?\s*id')
         for field in ("tab: first.consumer", "size: batch.length", "start,", "end,"):
             self.assertIn(field, queue)
 
@@ -58,11 +58,11 @@ class SublineContract(unittest.TestCase):
 
     def test_overlay(self):
         overlay = source("src/core/overlay.ts")
-        self.assertIn("this.host.dataset.sublineOverlay = ''", overlay)
-        self.assertIn("attachShadow({ mode: 'open' })", overlay)
-        self.assertIn("className = 'line original'", overlay)
-        self.assertIn("className = 'line translation'", overlay)
-        self.assertIn("classList.toggle('error'", overlay)
+        self.assertIn('this.host.dataset.sublineOverlay = ""', overlay)
+        self.assertIn('attachShadow({ mode: "open" })', overlay)
+        self.assertIn('className = "line original"', overlay)
+        self.assertIn('className = "line translation"', overlay)
+        self.assertIn('classList.toggle("error"', overlay)
         for selector in ("[data-subline-overlay]", ".original", ".translation", "classList.contains('error')"):
             self.assertIn(selector, holder.OVERLAY)
 
