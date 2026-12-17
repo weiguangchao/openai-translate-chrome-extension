@@ -1,4 +1,4 @@
-export type PlatformId = 'youtube' | 'x';
+export type PlatformId = "youtube" | "x";
 
 export interface PlatformSite {
   id: PlatformId;
@@ -8,29 +8,36 @@ export interface PlatformSite {
 
 export const PLATFORMS: readonly PlatformSite[] = [
   {
-    id: 'youtube',
-    domains: ['youtube.com'],
-    matches: ['https://www.youtube.com/*', 'https://m.youtube.com/*'],
+    id: "youtube",
+    domains: ["youtube.com"],
+    matches: ["https://www.youtube.com/*", "https://m.youtube.com/*"],
   },
   {
-    id: 'x',
-    domains: ['x.com', 'twitter.com'],
-    matches: ['https://x.com/*', 'https://twitter.com/*'],
+    id: "x",
+    domains: ["x.com", "twitter.com"],
+    matches: ["https://x.com/*", "https://twitter.com/*"],
   },
 ];
 
-export const platformMatches = PLATFORMS.flatMap((platform) => platform.matches);
+export const platformMatches = PLATFORMS.flatMap(
+  (platform) => platform.matches
+);
 
-export function platformForUrl(value: string | undefined): PlatformId | undefined {
+export const platformForUrl = (
+  value: string | undefined
+): PlatformId | undefined => {
+  let url: URL;
   try {
-    const url = new URL(value ?? '');
-    if (url.protocol !== 'https:') return;
-    return PLATFORMS.find((platform) =>
-      platform.domains.some(
-        (domain) => url.hostname === domain || url.hostname.endsWith(`.${domain}`),
-      ),
-    )?.id;
+    url = new URL(value ?? "");
   } catch {
-    return;
+    return undefined;
   }
-}
+  if (url.protocol !== "https:") {
+    return undefined;
+  }
+  return PLATFORMS.find((platform) =>
+    platform.domains.some(
+      (domain) => url.hostname === domain || url.hostname.endsWith(`.${domain}`)
+    )
+  )?.id;
+};

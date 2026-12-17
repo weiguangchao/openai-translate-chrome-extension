@@ -1,20 +1,22 @@
-import { defineConfig } from '@playwright/test';
+import { defineConfig } from "@playwright/test";
 
-const output = process.env.SUBLINE_E2E_OUTPUT_DIR ?? '.artifacts/e2e';
+const output = process.env.SUBLINE_E2E_OUTPUT_DIR ?? ".artifacts/e2e";
+
+const isCi = Boolean(process.env.CI);
 
 export default defineConfig({
-  testDir: './e2e',
-  testMatch: '**/*.spec.ts',
+  testDir: "./e2e",
+  testMatch: "**/*.spec.ts",
   outputDir: `${output}/results`,
-  workers: process.env.CI ? 2 : 1,
-  fullyParallel: Boolean(process.env.CI),
+  workers: isCi ? 2 : 1,
+  fullyParallel: isCi,
   retries: 0,
-  forbidOnly: Boolean(process.env.CI),
+  forbidOnly: isCi,
   timeout: 30_000,
-  expect: { timeout: 8_000 },
+  expect: { timeout: 8000 },
   reporter: [
-    ['list'],
-    ['json', { outputFile: `${output}/report.json` }],
-    ['html', { outputFolder: `${output}/report`, open: 'never' }],
+    ["list"],
+    ["json", { outputFile: `${output}/report.json` }],
+    ["html", { outputFolder: `${output}/report`, open: "never" }],
   ],
 });

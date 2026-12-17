@@ -58,35 +58,37 @@
     <button id="play">Play fixture</button>
     <button id="fullscreen">Fullscreen fixture</button>
     <script>
-      const player = document.querySelector('#player');
-      const native = document.querySelector('#native');
-      const video = document.querySelector('video');
-      const youtube = location.hostname === 'www.youtube.com';
-      const x = location.hostname === 'x.com';
+      const player = document.querySelector("#player");
+      const native = document.querySelector("#native");
+      const video = document.querySelector("video");
+      const youtube = location.hostname === "www.youtube.com";
+      const x = location.hostname === "x.com";
       const path = (id) => (youtube ? `/watch?v=${id}` : `/e2e/status/${id}`);
       let nativeTrack;
       const state = {
         id:
           (youtube
-            ? new URLSearchParams(location.search).get('v')
-            : location.pathname.split('/').pop()) || 'first',
-        language: 'en',
-        kind: 'authored',
+            ? new URLSearchParams(location.search).get("v")
+            : location.pathname.split("/").pop()) || "first",
+        language: "en",
+        kind: "authored",
       };
-      const track = (language, kind = 'authored') => ({
+      const track = (language, kind = "authored") => ({
         languageCode: language,
-        vssId: `${kind === 'asr' ? 'a' : ''}.${language}`,
-        kind: kind === 'asr' ? 'asr' : undefined,
+        vssId: `${kind === "asr" ? "a" : ""}.${language}`,
+        kind: kind === "asr" ? "asr" : undefined,
         baseUrl: `${location.origin}/api/timedtext?v=${state.id}&lang=${language}&kind=${kind}`,
       });
       if (youtube) {
-        player.className = 'html5-video-player';
-        native.className = 'ytp-caption-window-container';
+        player.className = "html5-video-player";
+        native.className = "ytp-caption-window-container";
         player.getOption = () =>
           state.language
             ? {
                 ...track(state.language, state.kind),
-                ...(state.language === 'ja' && { translationLanguage: { languageCode: 'en' } }),
+                ...(state.language === "ja" && {
+                  translationLanguage: { languageCode: "en" },
+                }),
               }
             : {};
         player.getPlayerResponse = () => ({
@@ -94,33 +96,33 @@
           captions: {
             playerCaptionsTracklistRenderer: {
               captionTracks:
-                state.language === 'ja'
-                  ? [track('ja', 'asr')]
-                  : state.language === 'fr'
-                    ? [track('fr')]
+                state.language === "ja"
+                  ? [track("ja", "asr")]
+                  : state.language === "fr"
+                    ? [track("fr")]
                     : [
-                        track('en'),
-                        track('en', 'asr'),
-                        track('zh-TW'),
-                        track('zh-CN'),
-                        track('ko', 'asr'),
+                        track("en"),
+                        track("en", "asr"),
+                        track("zh-TW"),
+                        track("zh-CN"),
+                        track("ko", "asr"),
                       ],
             },
           },
         });
       } else if (x) {
         const subtitles = [
-          ['en', 'en', 'English'],
-          ['en-asr', 'en', 'English (auto)'],
-          ['zh-TW', 'zh-TW', '繁體中文'],
-          ['zh-CN', 'zh-CN', '中文'],
+          ["en", "en", "English"],
+          ["en-asr", "en", "English (auto)"],
+          ["zh-TW", "zh-TW", "繁體中文"],
+          ["zh-CN", "zh-CN", "中文"],
           null,
-          ['ja-asr', 'ja', '日本語'],
-          ['ko-asr', 'ko', '한국어'],
-          ['fr', 'fr', 'Français'],
+          ["ja-asr", "ja", "日本語"],
+          ["ko-asr", "ko", "한국어"],
+          ["fr", "fr", "Français"],
         ];
         const media = () => `https://video.twimg.com/e2e/${state.id}`;
-        player.setAttribute('data-testid', 'videoPlayer');
+        player.setAttribute("data-testid", "videoPlayer");
         player.__reactFiber$fixture = {
           memoizedProps: {
             value: {
@@ -135,13 +137,22 @@
                       return subtitles.map((track) => {
                         if (!track) return null;
                         const [code, lang, name] = track;
-                        return { name, lang, url: `${media()}/pl/s0/${code}.m3u8` };
+                        return {
+                          name,
+                          lang,
+                          url: `${media()}/pl/s0/${code}.m3u8`,
+                        };
                       });
                     },
                     get subtitleTrack() {
                       if (!state.language) return -1;
-                      const code = state.kind === 'asr' ? `${state.language}-asr` : state.language;
-                      return subtitles.findIndex((track) => track?.[0] === code);
+                      const code =
+                        state.kind === "asr"
+                          ? `${state.language}-asr`
+                          : state.language;
+                      return subtitles.findIndex(
+                        (track) => track?.[0] === code
+                      );
                     },
                   },
                 },
@@ -151,31 +162,31 @@
         };
       }
       window.fixture = {
-        select(language, kind = 'authored') {
+        select(language, kind = "authored") {
           Object.assign(state, { language, kind });
         },
         switchVideo(id) {
           state.id = id;
-          history.pushState({}, '', path(id));
+          history.pushState({}, "", path(id));
           video.currentTime = 0;
-          document.dispatchEvent(new Event('yt-navigate-finish'));
+          document.dispatchEvent(new Event("yt-navigate-finish"));
         },
         native(text) {
           if (!x) {
             native.textContent = text;
             return;
           }
-          nativeTrack ??= video.addTextTrack('subtitles', 'English', 'en');
-          nativeTrack.mode = 'showing';
+          nativeTrack ??= video.addTextTrack("subtitles", "English", "en");
+          nativeTrack.mode = "showing";
           for (const cue of [...nativeTrack.cues]) nativeTrack.removeCue(cue);
           nativeTrack.addCue(new VTTCue(0, 90, text));
         },
       };
       const frames = [];
       const observed = new WeakSet();
-      let last = '';
+      let last = "";
       function sample() {
-        const host = document.querySelector('[data-subline-overlay]');
+        const host = document.querySelector("[data-subline-overlay]");
         const shadow = host?.shadowRoot;
         if (shadow && !observed.has(shadow)) {
           observed.add(shadow);
@@ -190,9 +201,12 @@
           const node = shadow?.querySelector(selector);
           return node && !node.hidden && node.getBoundingClientRect().height
             ? node.textContent
-            : '';
+            : "";
         };
-        const pair = { original: visible('.original'), translation: visible('.translation') };
+        const pair = {
+          original: visible(".original"),
+          translation: visible(".translation"),
+        };
         const key = JSON.stringify([state.id, state.language, pair]);
         if (last !== key) {
           frames.push({
@@ -211,11 +225,13 @@
         requestAnimationFrame(frame);
       }
       frame();
-      document.querySelector('#play').addEventListener('click', () => video.play());
       document
-        .querySelector('#fullscreen')
-        .addEventListener('click', () =>
-          (youtube ? document.documentElement : player).requestFullscreen(),
+        .querySelector("#play")
+        .addEventListener("click", () => video.play());
+      document
+        .querySelector("#fullscreen")
+        .addEventListener("click", () =>
+          (youtube ? document.documentElement : player).requestFullscreen()
         );
     </script>
   </body>

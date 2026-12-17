@@ -1,5 +1,6 @@
 export const translationBatchLimit = 8;
-export const segmentCaptions = 4;
+// oxlint-disable-next-line typescript/no-inferrable-types -- widened from literal 4 so timeline tests can override segmentCaptions
+export const segmentCaptions: number = 4;
 export const planSentenceCap = 16;
 export const planBufferSeconds = 30;
 export const packSpanSeconds = 10;
@@ -8,7 +9,7 @@ export const planLookaheadSeconds = 60;
 export const planLookaheadCues = 24;
 export const latencyDefaultMs = 4000;
 export const latencyMinMs = 2000;
-export const latencyMaxMs = 12000;
+export const latencyMaxMs = 12_000;
 export const latencySampleLimit = 8;
 export const behindGraceSeconds = 0.5;
 export const sentencePauseSeconds = 2;
