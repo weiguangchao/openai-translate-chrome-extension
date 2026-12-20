@@ -308,8 +308,8 @@ const complete = async (
       ],
       stream: false,
       max_tokens: maxTokens,
-      temperature: 0,
       thinking: { type: "disabled" },
+      reasoning_effort: "none",
     },
     signal,
     policy
