@@ -199,8 +199,8 @@ describe("OpenAI-compatible provider contract", () => {
         model: "subtitle-model",
         stream: false,
         max_tokens: 65_536,
-        temperature: 0,
         thinking: { type: "disabled" },
+        reasoning_effort: "none",
       });
       if (
         body === null ||
@@ -225,7 +225,7 @@ describe("OpenAI-compatible provider contract", () => {
         first,
         second,
         titled: first.content.includes("titled"),
-        forbidden: ["prompt", "response_format", "reasoning_effort"].filter(
+        forbidden: ["prompt", "response_format", "temperature"].filter(
           (key) => key in body
         ),
       }).toStrictEqual({
