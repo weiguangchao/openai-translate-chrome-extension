@@ -32,7 +32,6 @@ jobs:
               exit 1
             fi
           done
-          echo "VERSION_NUMBER=${VERSION#v}" >> "$GITHUB_ENV"
       - uses: actions/setup-node@v7.0.0
         with:
           node-version-file: .nvmrc
@@ -75,7 +74,7 @@ jobs:
           fi
       - uses: softprops/action-gh-release@v3
         with:
-          name: Subline ${{ env.VERSION_NUMBER }}
+          name: Subline ${{ env.VERSION }}
           generate_release_notes: ${{ hashFiles('release-notes.md') == '' }}
           body_path: ${{ hashFiles('release-notes.md') != '' && 'release-notes.md' || '' }}
           files: ${{ env.ARCHIVE }}
