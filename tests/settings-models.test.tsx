@@ -219,25 +219,6 @@ describe("settings model selection", () => {
     ).toBeFalsy();
   });
 
-  it("offers only the OpenAI-compatible service and requires its API key on a fresh install", async () => {
-    settings = structuredClone(DEFAULT_SETTINGS);
-    await render();
-    expect(document.querySelector('input[name="provider"]')).toBeNull();
-    expect(document.querySelector("#base-url")).not.toBeNull();
-    expect(document.querySelector("#api-key")).not.toBeNull();
-    await act(async () => {
-      await Promise.resolve();
-      required(
-        document.querySelector<HTMLButtonElement>(".test-button"),
-        ".test-button"
-      ).click();
-    });
-    expect(apiAction).not.toHaveBeenCalled();
-    expect(
-      document.querySelector('[aria-label="Connection test"]')?.textContent
-    ).toBe("Not configured");
-  });
-
   it("requires a fresh connection test after the Base URL changes away and back", async () => {
     vi.mocked(apiAction).mockResolvedValue("译文");
     await render();

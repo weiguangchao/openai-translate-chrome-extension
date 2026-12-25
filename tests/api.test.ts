@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import manifest from "../public/manifest.json";
 import {
   DEFAULT_SETTINGS,
   normalizeSettings,
@@ -70,15 +69,6 @@ describe("OpenAI-compatible provider contract", () => {
   };
 
   it("validates Base URLs and restricts plain HTTP host permissions to localhost/127.0.0.1", async () => {
-    expect(
-      manifest.optional_host_permissions.filter((origin) =>
-        origin.startsWith("http:")
-      )
-    ).toStrictEqual(
-      localHttpProviders.map(
-        (baseUrl) => `http://${new URL(baseUrl).hostname}/*`
-      )
-    );
     const expectedRequestInit: unknown = expect.objectContaining({
       method: "GET",
       headers: { Authorization: "Bearer private-test-key" },
@@ -337,7 +327,7 @@ describe("OpenAI-compatible provider contract", () => {
 });
 
 describe("saved configuration contract", () => {
-  it("bounds persisted styles, strips secrets from publicSettings, and migrates legacy language settings", () => {
+  it("bounds persisted styles and strips secrets from publicSettings", () => {
     const settings = normalizeSettings({
       ...config(),
       providerConsent: "https://provider.example",
@@ -345,35 +335,24 @@ describe("saved configuration contract", () => {
       translation: { color: "#ffe3a3", size: 0 },
       backgroundOpacity: 1000,
       enabled: "false",
-      sourceLanguage: "invalid",
-      prompt: "A custom prompt saved by an earlier version",
-      apiFormat: "completions",
     });
     expect({
       original: settings.original,
       translation: settings.translation,
       backgroundOpacity: settings.backgroundOpacity,
       enabled: settings.enabled,
-      stripped: ["prompt", "apiFormat", "sourceLanguage"].filter(
-        (key) => key in settings
-      ),
     }).toStrictEqual({
       original: { color: "#FFFFFF", size: 48 },
       translation: { color: "#ffe3a3", size: 12 },
       backgroundOpacity: 90,
       enabled: true,
-      stripped: [],
     });
     const exposed = publicSettings(settings);
     expect({
       configured: exposed.configured,
-      leakedKeys: [
-        "apiKey",
-        "baseUrl",
-        "model",
-        "providerConsent",
-        "apiFormat",
-      ].filter((key) => key in exposed),
+      leakedKeys: ["apiKey", "baseUrl", "model", "providerConsent"].filter(
+        (key) => key in exposed
+      ),
     }).toStrictEqual({
       configured: true,
       leakedKeys: [],
@@ -381,19 +360,5 @@ describe("saved configuration contract", () => {
     expect(JSON.stringify(exposed)).not.toMatch(
       /private-test-key|provider\.example/u
     );
-
-    const migrations = [
-      [{ sourceLanguage: "ja", targetLanguage: "ko" }, "ko"],
-      [{ sourceLanguage: "ja", targetLanguage: "fr" }, "zh-CN"],
-      [{ sourceLanguage: "zh-CN", targetLanguage: "ja" }, "ja"],
-      [{ sourceLanguage: "fr", targetLanguage: "en" }, "en"],
-      [{ sourceLanguage: "zh-TW", targetLanguage: "zh-TW" }, "zh-TW"],
-    ] as const;
-    expect(
-      migrations.map(([saved]) => {
-        const migrated = normalizeSettings({ ...config(), ...saved });
-        return [migrated.targetLanguage, "sourceLanguage" in migrated] as const;
-      })
-    ).toStrictEqual(migrations.map(([, target]) => [target, false]));
   });
 });

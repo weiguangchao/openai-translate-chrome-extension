@@ -39,32 +39,34 @@ const alphaLogo = {
   },
 };
 
-await build({
-  entryPoints: ["src/extension/background.ts"],
-  outfile: "dist/background.js",
-  bundle: true,
-  format: "esm",
-  target: "chrome120",
-  minify: true,
-});
-for (const [entry, output] of [
-  ["src/platforms/youtube/page.ts", "youtube-page.js"],
-  ["src/platforms/youtube/content.ts", "youtube-content.js"],
-  ["src/platforms/x/page.ts", "x-page.js"],
-  ["src/platforms/x/content.ts", "x-content.js"],
-]) {
-  // oxlint-disable-next-line no-await-in-loop -- sequential entry point builds
-  await build({
-    entryPoints: [entry],
-    outfile: `dist/${output}`,
+await Promise.all([
+  build({
+    entryPoints: ["src/extension/background.ts"],
+    outfile: "dist/background.js",
     bundle: true,
-    format: "iife",
-    loader: { ".svg": "text" },
-    plugins: alpha ? [alphaLogo] : [],
+    format: "esm",
     target: "chrome120",
     minify: true,
-  });
-}
+  }),
+  ...[
+    ["src/platforms/youtube/page.ts", "youtube-page.js"],
+    ["src/platforms/youtube/content.ts", "youtube-content.js"],
+    ["src/platforms/x/page.ts", "x-page.js"],
+    ["src/platforms/x/content.ts", "x-content.js"],
+  ].map(
+    async ([entry, output]) =>
+      await build({
+        entryPoints: [entry],
+        outfile: `dist/${output}`,
+        bundle: true,
+        format: "iife",
+        loader: { ".svg": "text" },
+        plugins: alpha ? [alphaLogo] : [],
+        target: "chrome120",
+        minify: true,
+      })
+  ),
+]);
 
 if (alpha) {
   const manifest = JSON.parse(await readFile("dist/manifest.json", "utf-8"));

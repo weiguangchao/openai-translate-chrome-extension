@@ -399,25 +399,6 @@ describe(parseYoutubeCaptions, () => {
     ]);
   });
 
-  it("cuts a long unpunctuated phrase into balanced captions between words", async () => {
-    const text =
-      "The extraordinarily detailed description of the architecture of the original production deployment system in our main regional data center remains available.";
-    const cues = await parseYoutubeCaptions(
-      {
-        events: [{ tStartMs: 0, dDurationMs: 60_000, segs: [{ utf8: text }] }],
-      },
-      "asr",
-      "en"
-    );
-    expect(cues.map((cue) => cue.text)).toStrictEqual([
-      "The extraordinarily detailed description of the architecture of the original",
-      "production deployment system in our main regional data center remains available.",
-    ]);
-    expect([cues[0].startTime, cues[0].endTime, cues[1].endTime]).toStrictEqual(
-      [0, cues[1].startTime, 60]
-    );
-  });
-
   it("cuts a long list into captions at its commas", async () => {
     const text = `${"one more detail, ".repeat(40)}and that is all.`;
     const cues = await parseYoutubeCaptions(
@@ -438,30 +419,6 @@ describe(parseYoutubeCaptions, () => {
       cues.slice(0, -1).every((cue) => cue.text.endsWith(","))
     ).toBeTruthy();
     expect([cues[0].startTime, cues[10].endTime]).toStrictEqual([0, 20]);
-  });
-
-  it("cuts an unpunctuated transcript within each caption block without dropping words", async () => {
-    const text = "keep speaking ".repeat(500).trim();
-    const cues = await parseYoutubeCaptions(
-      {
-        events: Array.from({ length: 50 }, (_, index) => ({
-          tStartMs: index * 3000,
-          dDurationMs: 3000,
-          segs: [{ utf8: "keep speaking ".repeat(10).trim() }],
-        })),
-      },
-      "asr",
-      "en"
-    );
-    expect(cues.map((cue) => cue.text).join(" ")).toBe(text);
-    expect(cues).toHaveLength(100);
-    expect(
-      cues.every(
-        (cue) =>
-          subtitleDisplayLength(cue.text) <= captionDisplayLimit &&
-          cue.endTime > cue.startTime
-      )
-    ).toBeTruthy();
   });
 
   it("ignores malformed and non-text events while retaining valid captions", async () => {

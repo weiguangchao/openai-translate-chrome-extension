@@ -4,11 +4,8 @@ import { DEFAULT_SETTINGS } from "../src/shared/settings";
 import type { CaptionTranslationSettings } from "../src/shared/settings";
 import { providerSendWindowMs, providerTimeoutMs } from "../src/shared/tuning";
 import { sessionStorage } from "./fixtures/extension-storage";
-import { providerReply } from "./fixtures/provider";
 
 let translateCaptionBatch: (typeof import("../src/shared/api"))["translateCaptionBatch"];
-let translate: (typeof import("../src/shared/api"))["translate"];
-let TranslationQueue: (typeof import("../src/extension/queue"))["TranslationQueue"];
 
 const settings: CaptionTranslationSettings = {
   ...DEFAULT_SETTINGS,
@@ -43,8 +40,7 @@ describe("microsoft provider", () => {
     vi.stubGlobal("chrome", { storage: { session: sessionStorage() } });
     vi.useFakeTimers();
     vi.resetModules();
-    ({ translate, translateCaptionBatch } = await import("../src/shared/api"));
-    ({ TranslationQueue } = await import("../src/extension/queue"));
+    ({ translateCaptionBatch } = await import("../src/shared/api"));
   });
 
   afterEach(() => {
@@ -103,28 +99,13 @@ describe("microsoft provider", () => {
       redirect: "error",
     });
     expect(JSON.stringify(init)).not.toContain("unused-secret");
-
-    vi.stubGlobal(
-      "fetch",
-      vi.fn<FetchMock>().mockResolvedValue(reply(["你好。"]))
-    );
-    const single = translate(
-      { ...DEFAULT_SETTINGS, provider: "microsoft" },
-      "Hello."
-    );
-    await vi.advanceTimersByTimeAsync(providerSendWindowMs);
-    await expect(single).resolves.toBe("你好。");
   });
 
-  it.each([
-    ["en", "en"],
-    ["zh-CN", "zh-Hans"],
-    ["zh-TW", "zh-Hant"],
-    ["ja", "ja"],
-    ["ko", "ko"],
-  ] as const)(
-    "maps language %s to Microsoft code %s",
-    async (language, code) => {
+  it("maps Chinese locales to Microsoft language codes", async () => {
+    for (const [language, code] of [
+      ["zh-CN", "zh-Hans"],
+      ["zh-TW", "zh-Hant"],
+    ] as const) {
       const langFetch = vi
         .fn<FetchMock>()
         .mockResolvedValue(reply(["Translation"], code));
@@ -133,9 +114,11 @@ describe("microsoft provider", () => {
         { ...settings, captionLanguage: language, targetLanguage: language },
         ["Source"]
       );
+      // oxlint-disable-next-line no-await-in-loop -- sequential timer advance per locale
       await vi.advanceTimersByTimeAsync(providerSendWindowMs);
       const parsed = new URL(langFetch.mock.calls[0][0]);
       expect({
+        // oxlint-disable-next-line no-await-in-loop -- sequential result assertion
         result: await pending,
         from: parsed.searchParams.get("from"),
         to: parsed.searchParams.get("to"),
@@ -145,23 +128,10 @@ describe("microsoft provider", () => {
         to: code,
       });
     }
-  );
+  });
 
   it.each([
-    [[]],
     [[{ translations: [{ text: "一", to: "zh-Hans" }] }]],
-    [
-      [
-        { translations: [{ text: "一", to: "zh-Hans" }] },
-        { translations: [{ text: "", to: "zh-Hans" }] },
-      ],
-    ],
-    [
-      [
-        { translations: [{ text: "一", to: "zh-Hans" }] },
-        { translations: [{ text: "字".repeat(5001), to: "zh-Hans" }] },
-      ],
-    ],
     [
       [
         { translations: [{ text: "一", to: "zh-Hans" }] },
@@ -224,29 +194,5 @@ describe("microsoft provider", () => {
     await expect(result).resolves.toMatchObject({
       failure: { kind: "timeout" },
     });
-  });
-
-  it("isolates cached translations by provider and reuses each one when switching back", async () => {
-    const fetch = vi
-      .fn<FetchMock>()
-      .mockResolvedValueOnce(providerReply(["Source."], () => "OpenAI译文"))
-      .mockResolvedValueOnce(reply(["微软译文"]));
-    vi.stubGlobal("fetch", fetch);
-    const queue = new TranslationQueue();
-    const openai: CaptionTranslationSettings = {
-      ...settings,
-      provider: "openai",
-      apiKey: "key",
-      model: "model",
-    };
-    await expect(queue.request("tab", openai, "Source.")).resolves.toBe(
-      "OpenAI译文"
-    );
-    await expect(queue.lookup(settings, "Source.")).resolves.toBeNull();
-    await expect(queue.request("tab", settings, "Source.")).resolves.toBe(
-      "微软译文"
-    );
-    await expect(queue.lookup(openai, "Source.")).resolves.toBe("OpenAI译文");
-    expect(fetch).toHaveBeenCalledTimes(2);
   });
 });

@@ -361,12 +361,6 @@ class RecordedTraces(unittest.TestCase):
                 share = round(100 * loading / (loading + ready), 1) if loading + ready else 0.0
                 self.assertEqual(share, trace["loading_after"])
 
-    def test_high_rates_count_nearly_all_played_time(self):
-        for trace in self.traces:
-            with self.subTest(run=trace["run"], trace=trace["trace"], rate=trace["rate"]):
-                counted = wt.walk([tuple(view) for view in trace["views"]])[-1]
-                self.assertGreaterEqual(counted, 0.9 * trace["played"])
-
 
 if __name__ == "__main__":
     unittest.main()

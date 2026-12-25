@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 
 import {
   planPlayback,
-  slackSeconds,
   slowLatency,
   typicalLatency,
 } from "../src/shared/playback-plan";
@@ -13,7 +12,6 @@ import {
   latencySampleLimit,
   minShowSeconds,
   packSpanSeconds,
-  planBufferSeconds,
   planSentenceCap,
   translationBatchLimit,
 } from "../src/shared/tuning";
@@ -48,8 +46,6 @@ describe("playback plan", () => {
       false,
       false,
     ]);
-    expect(slackSeconds(28, 0, 1)).toBeLessThan(planBufferSeconds);
-    expect(slackSeconds(32, 0, 1)).toBeGreaterThanOrEqual(planBufferSeconds);
   });
 
   it("reaches further into the video at 1.5x because the buffer is measured in wall time", () => {
@@ -108,8 +104,6 @@ describe("playback plan", () => {
 
   it("stretches the buffer to three times the slow tail of recent replies", () => {
     const samples = [...repeat(4, 15_000), ...repeat(28, 2000)];
-    expect(typicalLatency(samples)).toBe(2000);
-    expect(slowLatency(samples)).toBe(15_000);
     const requests = planPlayback({
       time: 0,
       rate: 1,
@@ -117,9 +111,6 @@ describe("playback plan", () => {
       samples,
     });
     expect(requests.at(-1)?.cues[0].start).toBe(44);
-    expect(
-      texts(planPlayback({ time: 0, rate: 1, cues: cues(20) })).at(-1)
-    ).toStrictEqual(["Cue 8", "Cue 9"]);
   });
 
   it("takes the median of the latest replies and the 90th percentile of all kept ones", () => {

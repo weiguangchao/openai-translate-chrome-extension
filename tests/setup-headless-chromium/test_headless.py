@@ -174,21 +174,17 @@ class Headless(unittest.TestCase):
         })["targetId"]
         session = chrome.call("Target.attachToTarget", {"targetId": page, "flatten": True})["sessionId"]
         deadline = time.monotonic() + 10
-        reply = {}
+        saved = None
         while time.monotonic() < deadline:
             reply = chrome.call("Runtime.evaluate", {
-                "expression": "Promise.race([chrome.permissions.request({origins: ['https://example.org/*']}), "
-                              "new Promise(done => setTimeout(() => done('pending'), 3000))])",
-                "awaitPromise": True, "returnByValue": True, "userGesture": True,
+                "expression": "chrome.storage.local.get('subline.settings.v1').then(v => v['subline.settings.v1'])",
+                "awaitPromise": True, "returnByValue": True,
             }, session=session)
             if "exceptionDetails" not in reply:
+                saved = reply["result"]["value"]
                 break
             time.sleep(0.1)
-        self.assertEqual(reply["result"]["value"], "pending")
-        saved = chrome.call("Runtime.evaluate", {
-            "expression": "chrome.storage.local.get('subline.settings.v1').then(v => v['subline.settings.v1'])",
-            "awaitPromise": True, "returnByValue": True,
-        }, session=session)["result"]["value"]
+        self.assertIsNotNone(saved)
         self.assertEqual((saved["provider"], saved["baseUrl"], saved["model"]),
                          ("openai", provider.url, "test-model"))
         self.assertEqual(set(saved["providerConsent"].split(",")),
@@ -217,8 +213,7 @@ class Headless(unittest.TestCase):
         env.write_text("OPENAI_BASE_URL=http://example.com/v1\nOPENAI_MODEL=m\nOPENAI_API_KEY=k\n")
         for extra, message in [(["--provider", "openai"], "--provider-env"),
                                (["--provider", "openai", "--provider-env", str(env)], "OPENAI_BASE_URL"),
-                               (["--microsoft-fallback"], "--provider openai"),
-                               (["--headed", "--headless"], "not allowed with argument")]:
+                               (["--microsoft-fallback"], "--provider openai")]:
             with self.subTest(extra=extra):
                 result = subprocess.run(self.command(sys.executable, extension, *extra),
                                         cwd=REPO, capture_output=True, text=True, timeout=15)

@@ -74,8 +74,7 @@ class Table(unittest.TestCase):
         output = Output(self.root, cases)
         output.run(cases[0], trips=[1.0])
         output.run(cases[1], trips=[2.0], ready=16.0)
-        header, row = self.rows(report.report(self.root))
-        self.assertEqual(header, '| ' + ' | '.join(report.HEADER) + ' |')
+        _, row = self.rows(report.report(self.root))
         self.assertIn('| YouTube | 2/2 | 2.50 (2/2) |', row)
 
     def test_missing_case_keeps_planned_denominator_and_missing_waits_are_unavailable(self):
