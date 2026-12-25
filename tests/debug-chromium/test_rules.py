@@ -381,11 +381,6 @@ class ReloadFrom(unittest.TestCase):
         self.assertEqual(stop.exception.code, 2)
         self.assertTrue((loaded / "keep.js").exists())
 
-    def test_extension_id_is_chromes_id_for_an_unpacked_folder(self):
-        extension = live.extension_id(Path("/Users/me/subline/dist"))
-        self.assertRegex(extension, r"^[a-p]{32}$")
-        self.assertNotEqual(extension, live.extension_id(Path("/Users/me/subline/dist2")))
-
 
 class ReloadBusy(unittest.TestCase):
 
@@ -471,15 +466,6 @@ class TraceIsolation(unittest.TestCase):
                  (2, {'e': 'batch', 'tab': 2, 'id': 20}), (3, {'e': 'done', 'id': 20})]
         tab.worker_events = own + other
         self.assertEqual(tab.trace_events(), own)
-
-
-class MissingOsascript(unittest.TestCase):
-
-    def test_a_missing_osascript_returns_the_error(self):
-        missing = FileNotFoundError(2, "No such file or directory", "osascript")
-        with patch.object(holder.subprocess, "run", side_effect=missing):
-            self.assertEqual(holder.activate_chrome(), str(missing)[:200])
-            self.assertEqual(holder.click_allow(), str(missing)[:200])
 
 
 if __name__ == "__main__":

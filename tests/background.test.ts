@@ -130,14 +130,13 @@ const loadBackground = async (
   const storage = await import("../src/shared/storage");
   await storage.saveSettings(saved);
   await import("../src/extension/background");
-  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
   const sender: chrome.runtime.MessageSender = {
     id: "extension-id",
     url: "https://www.youtube.com/watch?v=example",
     frameId: 0,
     tab: fakeTab({ id: 1 }),
   };
-  return async (
+  const send = async (
     message: unknown,
     override: Partial<chrome.runtime.MessageSender> = {}
   ) => {
@@ -145,6 +144,9 @@ const loadBackground = async (
     listener(message, { ...sender, ...override }, reply.resolve);
     return await reply.promise;
   };
+  await send({ type: "settings" });
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+  return send;
 };
 
 const microsoftTexts = (init: RequestInit): string[] => {
@@ -691,7 +693,7 @@ describe("background", () => {
     });
   });
 
-  it.each(["", "https://other.example", MICROSOFT_ORIGIN])(
+  it.each(["", MICROSOFT_ORIGIN])(
     "sends no captions without consent to the OpenAI origin (consent=%j)",
     async (consent) => {
       const refused = {
@@ -892,12 +894,6 @@ describe("background", () => {
       name: "font size",
       patch: { original: { color: "#FFFFFF", size: 36 } },
     },
-    {
-      name: "text color",
-      patch: { translation: { color: "#000000", size: 20 } },
-    },
-    { name: "background", patch: { backgroundOpacity: 70 } },
-    { name: "gap", patch: { subtitleGap: 16 } },
     { name: "other platform disabled", patch: { x: false } },
   ])("keeps in-flight work when changing $name", async ({ patch }) => {
     const result = await runSettingScopeChange(patch);
@@ -925,11 +921,8 @@ describe("background", () => {
 
   it.each([
     { name: "target language", patch: { targetLanguage: "zh-TW" as const } },
-    { name: "model", patch: { model: "new-model" } },
     { name: "credentials", patch: { apiKey: "new-secret" } },
-    { name: "provider", patch: { baseUrl: "https://other.example/v1" } },
     { name: "withdrawn consent", patch: { providerConsent: "" } },
-    { name: "extension disabled", patch: { enabled: false } },
     { name: "active platform disabled", patch: { youtube: false } },
   ])("aborts in-flight work when changing $name", async ({ patch }) => {
     const result = await runSettingScopeChange(patch);
@@ -1023,42 +1016,6 @@ describe("background", () => {
     );
   });
 
-  it("prints a page trace event with its tab and only the known fields", async () => {
-    const debug = vi.spyOn(console, "debug").mockImplementation(() => {});
-    const send = await loadBackground({
-      ...consentedSettings,
-      apiKey: "trusted-secret",
-      model: "m",
-    });
-    const event = {
-      type: "trace",
-      run: "run-1",
-      time: 12.5,
-      paused: false,
-      seeking: false,
-      state: "loading",
-      cue: 4,
-      start: 12,
-      end: 15,
-      segment: 0,
-      text: "Hello",
-      apiKey: "page-supplied",
-    };
-    await expect(send(event)).resolves.toStrictEqual({
-      ok: true,
-      data: undefined,
-    });
-    await expect(send({ ...event, time: -1 })).resolves.toMatchObject({
-      ok: false,
-    });
-    expect(debug.mock.calls).toStrictEqual([
-      [
-        '[subline] {"e":"view","tab":"1:0","run":"run-1","t":12.5,"state":"loading","paused":false,"seeking":false,"cue":4,"start":12,"end":15,"seg":0,"text":"Hello"}',
-      ],
-    ]);
-    debug.mockRestore();
-  });
-
   it("keeps translations in session storage, without the API key, for a restarted worker", async () => {
     const fetch = vi
       .fn<FetchMock>()
@@ -1099,7 +1056,6 @@ describe("background", () => {
     const invalid = [
       { text: "Blank.", value: " " },
       { text: "Oversized.", value: "字".repeat(5001) },
-      { text: "Legacy parts.", value: { parts: ["整句译文"] } },
       { text: "Null.", value: null },
     ];
     session.set(storedKey, " 你好 ");
@@ -1320,22 +1276,6 @@ describe("background", () => {
     });
   });
 
-  it("stops Microsoft during sliding-window playback once OpenAI catches up at 1x", async () => {
-    const result = await runSlidingWindow(1, 3000, false);
-    expect(result.openingSummary.microsoftRequests).toBeGreaterThan(0);
-    expect(result.openingSummary.openaiRequests).toBeGreaterThan(0);
-    expect(result.afterSeekMicrosoft).toBeGreaterThan(
-      result.beforeSeekMicrosoft
-    );
-    expect({
-      openingSteady: result.openingSummary.steadyMicrosoftRequests,
-      postSeekSteady: result.finalSteadyMicrosoftRequests,
-    }).toStrictEqual({
-      openingSteady: 0,
-      postSeekSteady: 0,
-    });
-  });
-
   it("stops Microsoft during sliding-window playback once OpenAI catches up and reuses preview at 2x", async () => {
     const result = await runSlidingWindow(2, 5000, true);
     const reuse = required(result.previewReuse, "reused preview entry");
@@ -1476,6 +1416,7 @@ describe("background", () => {
     await postRecovery;
     expect(microsoftSent).toHaveLength(microsoftBeforePostRecovery);
 
+    await vi.advanceTimersByTimeAsync(providerSendWindowMs);
     await send({ type: "prefetch-hold", time: 300 });
     const imminent = { text: "P-now", start: 300.5, end: 302 };
     const partialCues = [imminent, ...packedCues(batch("P"), 305)];

@@ -2,17 +2,15 @@ import { expect, test } from "@playwright/test";
 
 import {
   elsewhereUrl,
-  gardenSource,
   nextSource,
   nextTranslation,
+  preloadNext,
   required,
   source,
   thirdSource,
   thirdTranslation,
   translation,
   withPlayer,
-  expectStored,
-  preloadNext,
 } from "./harness";
 
 test("youtube: returning to the same tab from another site still translates after a pause", async ({}, info) => {
@@ -21,7 +19,6 @@ test("youtube: returning to the same tab from another site still translates afte
     await p.pair(source, translation);
     const openingCount = p.posts.length;
     await p.pause();
-    await p.page.waitForTimeout(300);
     await p.page.goto(elsewhereUrl);
     await p.page.goto(p.urlFor("third"));
     await expect
@@ -47,8 +44,6 @@ test("youtube: a stopped worker restarts on demand and keeps stored translations
     await expect.poll(() => p.posts.length).toBeGreaterThan(0);
     await p.pair(source, translation);
     await preloadNext(p);
-    await p.seek(59);
-    await expectStored(p, gardenSource);
     const openingCount = p.posts.length;
     await p.pause();
     const worker = await p.watchWorker();

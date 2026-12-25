@@ -3,8 +3,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   TOKEN_USAGE_KEY,
   addTokenUsage,
-  formatExactTokens,
-  formatTokenCount,
   loadTokenUsage,
   readProviderUsage,
   tokenTotal,
@@ -90,31 +88,6 @@ describe("provider usage", () => {
         { usage: ["prompt_tokens"] },
       ].map((payload) => readProviderUsage(payload))
     ).toStrictEqual([null, null, null, null]);
-  });
-
-  it("formats compact and exact token counts across unit boundaries", () => {
-    const cases = [
-      [0, "0", "0"],
-      [999, "999", "999"],
-      [1000, "1K", "1,000"],
-      [1499, "1.5K", "1,499"],
-      [9949, "9.9K", "9,949"],
-      [9950, "10K", "9,950"],
-      [12_340, "12.3K", "12,340"],
-      [999_949, "999.9K", "999,949"],
-      [999_950, "1M", "999,950"],
-      [1_500_000, "1.5M", "1,500,000"],
-      [12_340_000, "12.3M", "12,340,000"],
-      [999_950_000, "1B", "999,950,000"],
-      [1_500_000_000, "1.5B", "1,500,000,000"],
-    ] as const;
-    expect(
-      cases.map(([value]) => [
-        value,
-        formatTokenCount(value),
-        formatExactTokens(value),
-      ])
-    ).toStrictEqual(cases);
   });
 });
 

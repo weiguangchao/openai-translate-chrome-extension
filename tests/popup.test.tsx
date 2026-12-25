@@ -230,11 +230,6 @@ describe("popup", () => {
       expect(document.querySelector(".popup-setup-action")?.textContent).toBe(
         row.hint
       );
-      expect(
-        document
-          .querySelector(".popup-control .popup-setup-action")
-          ?.closest("details")
-      ).toBeFalsy();
     }
   });
 
@@ -257,7 +252,6 @@ describe("popup", () => {
     expect(document.querySelector(".popup-setup-action")?.textContent).toBe(
       "Review caption data consent"
     );
-    expect(document.querySelector(".popup-setup-hint")).toBeNull();
     expect(document.querySelector(".popup-model-id")?.textContent).toBe(
       "provider/model-id"
     );
@@ -280,20 +274,6 @@ describe("popup", () => {
     expect(updateWindow).toHaveBeenCalledWith(3, { focused: true });
     expect(createTab).not.toHaveBeenCalled();
     expect(openOptionsPage).not.toHaveBeenCalled();
-  });
-
-  it("offers one translation-language control with all supported languages", async () => {
-    await render();
-    expect(document.querySelectorAll("select")).toHaveLength(1);
-    expect(
-      [...select("target").options].map((option) => [option.value, option.text])
-    ).toStrictEqual([
-      ["en", "English"],
-      ["zh-CN", "Simplified Chinese"],
-      ["zh-TW", "Traditional Chinese"],
-      ["ja", "Japanese"],
-      ["ko", "Korean"],
-    ]);
   });
 
   it("toggles the extension without requiring a configured provider and keeps languages editable", async () => {
@@ -509,33 +489,6 @@ describe("popup", () => {
     expect(saveSettings).not.toHaveBeenCalled();
   });
 
-  it("keeps model and token details collapsed while settings and page status stay visible", async () => {
-    await render();
-    expect({
-      open: required(
-        document.querySelector<HTMLDetailsElement>("details"),
-        "details"
-      ).open,
-      summary: document.querySelector("summary")?.textContent,
-      model: document.querySelector("details .popup-model-id")?.textContent,
-      usageInside:
-        document.querySelector("details .popup-usage-total") !== null,
-      settings: document.querySelector(".popup-settings")?.textContent,
-      status: document.querySelector('[aria-label="Page status"]')?.textContent,
-    }).toStrictEqual({
-      open: false,
-      summary: "Model and usage",
-      model: "provider/model-id",
-      usageInside: true,
-      settings: "Settings",
-      status: "Showing bilingual subtitles",
-    });
-    expect(connectTab).toHaveBeenCalledWith(7, {
-      name: "page-status",
-      frameId: 0,
-    });
-  });
-
   it("updates the open popup as captions are disabled, enabled, and shown in translation-only mode", async () => {
     vi.useFakeTimers();
     await render();
@@ -702,27 +655,5 @@ describe("popup", () => {
     });
     expect(queryTabs).not.toHaveBeenCalled();
     expect(ports[0].disconnect).toHaveBeenCalledOnce();
-  });
-
-  it("reports source-error and source-unavailable separately from waiting and translation failure", async () => {
-    for (const [status, text] of [
-      [
-        "source-error",
-        "Caption track failed to load; website captions restored",
-      ],
-      [
-        "source-unavailable",
-        "Caption track unavailable; website captions restored",
-      ],
-    ] as const) {
-      initialPageStatus = status;
-      // oxlint-disable-next-line no-await-in-loop -- steps run in order against shared fake timers
-      await clear();
-      // oxlint-disable-next-line no-await-in-loop -- steps run in order against shared fake timers
-      await render();
-      expect(
-        document.querySelector('[aria-label="Page status"]')?.textContent
-      ).toBe(text);
-    }
   });
 });

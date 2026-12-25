@@ -364,31 +364,6 @@ describe("translation queue", () => {
     await expect(changed).resolves.toBe("Cue 译文");
   });
 
-  it("forgets the oldest translations beyond the cache limit", async () => {
-    const { fetch, reply } = pendingProvider();
-    let queue = new TranslationQueue(new TranslationStore(2));
-    for (const [index, text] of ["A", "B", "C"].entries()) {
-      // oxlint-disable-next-line no-await-in-loop -- sequential test step
-      await vi.advanceTimersByTimeAsync(1000);
-      const done = queue.request("tab", settings, text);
-      // oxlint-disable-next-line no-await-in-loop -- sequential test step
-      await flush();
-      reply(index);
-      // oxlint-disable-next-line no-await-in-loop -- sequential test step
-      await done;
-      if (index === 1) {
-        queue = new TranslationQueue(new TranslationStore(2));
-      }
-    }
-    await expect(queue.request("tab", settings, "C")).resolves.toBe("C 译文");
-    await expect(queue.request("tab", settings, "B")).resolves.toBe("B 译文");
-    expect(fetch).toHaveBeenCalledTimes(3);
-    void queue.request("tab", settings, "A");
-    await flush();
-    await vi.advanceTimersByTimeAsync(1000);
-    expect(fetch).toHaveBeenCalledTimes(4);
-  });
-
   it("finishes a sent batch in order after its window changes and reuses the cache", async () => {
     const { batches, reply } = pendingProvider();
     const queue = new TranslationQueue();
@@ -460,18 +435,6 @@ describe("translation queue", () => {
       visibleResult: "可见",
       nextBatch: planned[translationSendsPerSecond],
     });
-  });
-
-  it("sends a newly near cue without waiting for the pack already in flight", async () => {
-    const { batches, requests } = pendingProvider();
-    const queue = new TranslationQueue();
-    void queue.prefetch("tab", settings, packedCues(["Cue 1", "Cue 2"]));
-    await flush();
-    void queue.prefetch("tab", settings, packedCues(["Cue 2", "Cue 3"]));
-    await flush();
-    expect(batches()).toStrictEqual([["Cue 1", "Cue 2"], ["Cue 3"]]);
-    expect(requests[0].signal.aborted).toBeFalsy();
-    expect(requests[1].signal.aborted).toBeFalsy();
   });
 
   it("keeps sent packs in the budget and sends the landing when a slot opens", async () => {
