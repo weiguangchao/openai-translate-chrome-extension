@@ -81,7 +81,7 @@ const write = (
 };
 
 const OVERLAY_STYLE =
-  ':host{all:initial}.stack{position:absolute;left:50%;transform:translateX(-50%);width:max-content;max-width:92%;display:flex;flex-direction:column;align-items:center;padding:4px 12px;border-radius:8px;box-sizing:border-box;text-align:center;font-family:Arial,"PingFang SC",sans-serif;line-height:1.4;pointer-events:none}.stack:not(:has(>.line:not([hidden]))){display:none}.line{max-width:100%;padding:1px 0;white-space:normal;overflow-wrap:anywhere;text-shadow:0 1px 3px #000;box-sizing:border-box}.error{color:#ffcc00!important}';
+  ':host{all:initial}.stack{position:absolute;left:50%;transform:translateX(-50%);width:max-content;max-width:89%;display:flex;flex-direction:column;align-items:center;padding:clamp(6px,1.3cqw,14px) clamp(14px,3cqw,30px);border-radius:8px;box-sizing:border-box;text-align:center;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Helvetica Neue",Arial,sans-serif;line-height:1.46;pointer-events:none;transition:bottom 180ms ease}:host-context(.html5-video-player:not(.ytp-autohide)) .stack{bottom:max(13%,50px)!important}.stack:not(:has(>.line:not([hidden]))){display:none}.line{max-width:100%;padding:1px 0;white-space:normal;overflow-wrap:anywhere;text-shadow:0 1px 2px rgba(0,0,0,0.6);box-sizing:border-box}.error{color:#ffcc00!important}';
 
 export class SubtitleOverlay {
   private player: HTMLElement | null = null;
@@ -112,7 +112,7 @@ export class SubtitleOverlay {
     css.textContent = OVERLAY_STYLE;
     const stack = document.createElement("div");
     stack.className = "stack";
-    stack.style.bottom = "9%";
+    stack.style.bottom = "2%";
     this.original = document.createElement("div");
     this.original.className = "line original";
     this.translation = document.createElement("div");

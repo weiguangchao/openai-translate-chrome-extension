@@ -236,7 +236,7 @@ describe("caption overlay behavior", () => {
         translationHidden: false,
         original: "Second cue",
         layerOpacity: "0",
-        stackBottom: "9%",
+        stackBottom: "2%",
       },
       clearedHidden: true,
       overlay: null,
@@ -275,7 +275,7 @@ describe("caption overlay behavior", () => {
       replacementOpacity: getComputedStyle(replacement).opacity,
       replacementStyle: replacement.style.cssText,
     }).toStrictEqual({
-      stackBottom: "9%",
+      stackBottom: "2%",
       original: "Second cue",
       oldTagged: false,
       replacementOpacity: "0",
