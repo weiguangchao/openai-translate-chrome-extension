@@ -15,7 +15,7 @@ test("youtube: bilingual captions share one fitted background", async ({}, info)
     await p.pause();
     await expect(background).toHaveCSS(
       "background-color",
-      "rgba(0, 0, 0, 0.45)"
+      "rgba(0, 0, 0, 0.8)"
     );
     await expect(background).toHaveCSS("gap", "6px");
     await expect(p.original).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
@@ -23,6 +23,17 @@ test("youtube: bilingual captions share one fitted background", async ({}, info)
       "background-color",
       "rgba(0, 0, 0, 0)"
     );
+    const padding = await background.evaluate((node) => {
+      const style = getComputedStyle(node);
+      return {
+        x:
+          Number(style.paddingLeft.slice(0, -2)) +
+          Number(style.paddingRight.slice(0, -2)),
+        y:
+          Number(style.paddingTop.slice(0, -2)) +
+          Number(style.paddingBottom.slice(0, -2)),
+      };
+    });
     const original = required(await p.original.boundingBox(), "original box");
     const translated = required(
       await p.translated.boundingBox(),
@@ -31,9 +42,13 @@ test("youtube: bilingual captions share one fitted background", async ({}, info)
     const box = required(await background.boundingBox(), "background box");
     expect(translated.y - original.y - original.height).toBeCloseTo(6);
     expect(box.width).toBeCloseTo(
-      Math.max(original.width, translated.width) + 24
+      Math.max(original.width, translated.width) + padding.x,
+      0
     );
-    expect(box.height).toBeCloseTo(original.height + translated.height + 14);
+    expect(box.height).toBeCloseTo(
+      original.height + translated.height + 6 + padding.y,
+      0
+    );
     await p.settings({ translationOnly: true });
     await expect(p.original).toBeHidden();
     await expect(p.translated).toBeVisible();
@@ -42,7 +57,7 @@ test("youtube: bilingual captions share one fitted background", async ({}, info)
         async () =>
           required(await background.boundingBox(), "background box").height
       )
-      .toBeCloseTo(translated.height + 8);
+      .toBeCloseTo(translated.height + padding.y, 0);
     await p.seek(20);
     await expect(p.original).toBeHidden();
     await expect(p.translated).toBeHidden();

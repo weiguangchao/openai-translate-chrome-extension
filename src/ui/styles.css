@@ -1147,14 +1147,16 @@ input[aria-invalid="true"]:focus {
   width: fit-content;
   max-width: 100%;
   margin: 0 auto;
-  padding: 0 6px;
-  border-radius: 3px;
+  padding: 8px 20px;
+  border-radius: 8px;
   display: flex;
   flex-direction: column;
   align-items: center;
   text-align: center;
-  font-family: Arial, "PingFang SC", sans-serif;
-  line-height: 1.5;
+  font-family:
+    -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", Arial,
+    sans-serif;
+  line-height: 1.46;
 }
 .sample-subtitles > div {
   max-width: 100%;
@@ -1162,9 +1164,9 @@ input[aria-invalid="true"]:focus {
   padding: 1px 0;
   white-space: pre-line;
   text-wrap: balance;
-  text-shadow: 0 1px 2px #0008;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
   overflow-wrap: anywhere;
-  font-weight: 500;
+  font-weight: 400;
 }
 .preview-scene:not(.large) .sample-subtitles {
   zoom: 0.82;

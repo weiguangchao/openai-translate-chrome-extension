@@ -114,7 +114,7 @@ export const DEFAULT_SETTINGS: Settings = {
   uiLanguage: "",
   original: { color: "#FFFFFF", size: 22 },
   translation: { color: "#FFFFFF", size: 22 },
-  backgroundOpacity: 45,
+  backgroundOpacity: 80,
   subtitleGap: 6,
   translationOnly: false,
   youtube: true,
