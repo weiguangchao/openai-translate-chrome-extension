@@ -299,6 +299,12 @@ export const SubtitlePreview = ({ settings }: { settings: Settings }) => {
           style={{
             gap: settings.subtitleGap,
             backgroundColor: `rgba(0,0,0,${settings.backgroundOpacity / 100})`,
+            backdropFilter:
+              settings.backgroundOpacity > 0 ? "blur(1px)" : "none",
+            boxShadow:
+              settings.backgroundOpacity > 0
+                ? "inset 0 0 0 1px rgba(255, 255, 255, 0.04)"
+                : "none",
           }}
           aria-label={t(
             "字幕样式预览",

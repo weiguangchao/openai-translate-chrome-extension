@@ -140,7 +140,12 @@ export class SubtitleOverlay {
     }
     const stack = this.host?.shadowRoot?.querySelector<HTMLElement>(".stack");
     if (stack) {
+      const hasBackground = settings.backgroundOpacity > 0;
       stack.style.backgroundColor = `rgba(0,0,0,${settings.backgroundOpacity / 100})`;
+      stack.style.backdropFilter = hasBackground ? "blur(1px)" : "none";
+      stack.style.boxShadow = hasBackground
+        ? "inset 0 0 0 1px rgba(255, 255, 255, 0.04)"
+        : "none";
       stack.style.gap = `min(${settings.subtitleGap}px, ${(settings.subtitleGap * 100) / subtitleReferenceWidth}cqw)`;
     }
   }

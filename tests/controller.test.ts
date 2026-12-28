@@ -456,6 +456,39 @@ describe("caption controller behavior", () => {
     expect(lines()).toStrictEqual(["Still waiting.", "等待后的译文"]);
   });
 
+  it("applies 1px backdrop blur and 4% border highlight only while subtitle background opacity is above zero", async () => {
+    source = {
+      kind: "timeline",
+      language: "en",
+      mode: "model",
+      cues: [{ startTime: 0, endTime: 10, text: "Hello." }],
+      layers: () => [],
+    };
+    const settings = { ...consentedSettings, apiKey: "key", model: "model" };
+    controller = new CaptionController(getPlatform, publicSettings(settings));
+    await vi.advanceTimersByTimeAsync(0);
+    const stack = document
+      .querySelector("[data-subline-overlay]")
+      ?.shadowRoot?.querySelector<HTMLElement>(".stack");
+    expect({
+      backgroundColor: stack?.style.backgroundColor,
+      backdropFilter: stack?.style.backdropFilter,
+      boxShadow: stack?.style.boxShadow,
+    }).toStrictEqual({
+      backgroundColor: "rgba(0, 0, 0, 0.8)",
+      backdropFilter: "blur(1px)",
+      boxShadow: "inset 0 0 0 1px rgba(255, 255, 255, 0.04)",
+    });
+    controller.update(publicSettings({ ...settings, backgroundOpacity: 0 }));
+    expect({
+      backdropFilter: stack?.style.backdropFilter,
+      boxShadow: stack?.style.boxShadow,
+    }).toStrictEqual({
+      backdropFilter: "none",
+      boxShadow: "none",
+    });
+  });
+
   it("shows only the translation when translation-only is on and switches in place", async () => {
     const settings = {
       ...consentedSettings,
