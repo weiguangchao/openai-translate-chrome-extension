@@ -17,6 +17,11 @@ test("youtube: bilingual captions share one fitted background", async ({}, info)
       "background-color",
       "rgba(0, 0, 0, 0.8)"
     );
+    await expect(background).toHaveCSS("backdrop-filter", "blur(1px)");
+    await expect(background).toHaveCSS(
+      "box-shadow",
+      "rgba(255, 255, 255, 0.04) 0px 0px 0px 1px inset"
+    );
     await expect(background).toHaveCSS("gap", "6px");
     await expect(p.original).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
     await expect(p.translated).toHaveCSS(
