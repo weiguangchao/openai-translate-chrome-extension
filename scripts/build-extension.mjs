@@ -18,8 +18,10 @@ const buildDate = [
 ].join("");
 const LOCAL_NAME = `Subline · ${buildDate}`;
 const alpha = process.argv.includes("--alpha");
+const outDir = alpha ? "dist/dev" : "dist/prod";
 
 await buildPages({
+  build: { outDir },
   define: {
     __SUBLINE_BUILD_DATE__: alpha ? JSON.stringify(buildDate) : "undefined",
   },
@@ -42,7 +44,7 @@ const alphaLogo = {
 await Promise.all([
   build({
     entryPoints: ["src/extension/background.ts"],
-    outfile: "dist/background.js",
+    outfile: `${outDir}/background.js`,
     bundle: true,
     format: "esm",
     target: "chrome120",
@@ -57,7 +59,7 @@ await Promise.all([
     async ([entry, output]) =>
       await build({
         entryPoints: [entry],
-        outfile: `dist/${output}`,
+        outfile: `${outDir}/${output}`,
         bundle: true,
         format: "iife",
         loader: { ".svg": "text" },
@@ -69,24 +71,26 @@ await Promise.all([
 ]);
 
 if (alpha) {
-  const manifest = JSON.parse(await readFile("dist/manifest.json", "utf-8"));
+  const manifest = JSON.parse(
+    await readFile(`${outDir}/manifest.json`, "utf-8")
+  );
   manifest.name = LOCAL_NAME;
   manifest.action.default_title = LOCAL_NAME;
   await writeFile(
-    "dist/manifest.json",
+    `${outDir}/manifest.json`,
     `${JSON.stringify(manifest, null, 2)}\n`
   );
-  await renderIcons("alpha", "dist");
+  await renderIcons("alpha", outDir);
   await writeFile(
-    `dist/${ALPHA_UI_LOGO}`,
-    await readFile("dist/logo-ui.svg", "utf-8")
+    `${outDir}/${ALPHA_UI_LOGO}`,
+    await readFile(`${outDir}/logo-ui.svg`, "utf-8")
   );
   await writeFile(
-    "dist/index.html",
-    toAlphaIndexHtml(await readFile("dist/index.html", "utf-8"))
+    `${outDir}/index.html`,
+    toAlphaIndexHtml(await readFile(`${outDir}/index.html`, "utf-8"))
   );
 }
 
 console.log(
-  `Chrome extension (${alpha ? LOCAL_NAME : "store"}) built in dist/`
+  `Chrome extension (${alpha ? LOCAL_NAME : "store"}) built in ${outDir}/`
 );

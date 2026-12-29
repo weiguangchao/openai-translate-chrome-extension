@@ -8,7 +8,7 @@ description: Launch isolated Chromium (headed by default, or --headless) with Su
 ```bash
 npm run build
 node --input-type=module -e 'import { chromium } from "playwright"; console.log(chromium.executablePath())'
-python3 .agents/skills/setup-headless-chromium/scripts/launch.py --browser "/path/to/Chromium" --extension "$PWD/dist" --output "$PWD/.artifacts/headless-check" --provider openai --provider-env FILE --background
+python3 .agents/skills/setup-headless-chromium/scripts/launch.py --browser "/path/to/Chromium" --extension "$PWD/dist/dev" --output "$PWD/.artifacts/headless-check" --provider openai --provider-env FILE --background
 ```
 
 `launch.py --help` explains the options. Headed mode (`--headed`) is the default and automatically starts `Xvfb` on Linux when `DISPLAY` and `WAYLAND_DISPLAY` are unset; pass `--headless` for `--headless=new`. Pass the printed `session.json` to every `live.py` command ([debug](../debug-chromium/SKILL.md)). On failure read `chromium.log` and `session.json` before changing anything.

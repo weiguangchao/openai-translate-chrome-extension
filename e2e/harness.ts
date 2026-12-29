@@ -673,7 +673,7 @@ export class Player {
 
 const prepareExtensionPath = async (profile: string, options: Options) => {
   let extensionPath = path.resolve(
-    process.env.SUBLINE_EXTENSION_PATH ?? "dist"
+    process.env.SUBLINE_EXTENSION_PATH ?? "dist/prod"
   );
   expect(
     JSON.parse(

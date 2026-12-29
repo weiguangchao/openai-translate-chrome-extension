@@ -8,7 +8,7 @@ description: Measure or compare Subline playback in Chromium on request.
 Launch with [setup](../setup-headless-chromium/SKILL.md) and start a [debug](../debug-chromium/SKILL.md) holder. Copy `checks/playback-plan.json`, keep the requested cases and replace unavailable URLs or seeks, then:
 
 ```bash
-python3 .agents/skills/debug-chromium/scripts/measure.py PLAN.json --build current=dist --loaded dist --output RESULTS --session SESSION --launch-session .artifacts/headless-check/session.json
+python3 .agents/skills/debug-chromium/scripts/measure.py PLAN.json --build current=dist/dev --loaded dist/dev --output RESULTS --session SESSION --launch-session .artifacts/headless-check/session.json
 python3 .agents/skills/debug-chromium/scripts/report.py RESULTS
 ```
 

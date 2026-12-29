@@ -496,7 +496,7 @@ def reload(args):
     if status.get('active'):
         print('Holder is busy; the loaded files were not replaced.', file=sys.stderr)
         return 1
-    folder = Path(args.path).resolve() if args.path else HERE.parents[3] / "dist"
+    folder = Path(args.path).resolve() if args.path else HERE.parents[3] / "dist" / "dev"
     if args.source:
         sync(Path(args.source).resolve(), folder)
     try:

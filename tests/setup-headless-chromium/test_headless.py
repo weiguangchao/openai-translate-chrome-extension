@@ -149,10 +149,10 @@ class Headless(unittest.TestCase):
 
     def test_openai_with_microsoft_fallback_saves_and_passes_its_connection_test(self):
         """Saving OpenAI with Microsoft consent asks for two origins; one grant left the save waiting."""
-        if not (REPO / "dist/manifest.json").is_file():
+        if not (REPO / "dist/prod/manifest.json").is_file():
             self.fail("Build Subline first: npm run build:store")
         extension = self.root / "dist"
-        shutil.copytree(REPO / "dist", extension)
+        shutil.copytree(REPO / "dist/prod", extension)
         provider = FakeOpenAI()
         self.addCleanup(provider.close)
         env = self.root / "provider.env"
