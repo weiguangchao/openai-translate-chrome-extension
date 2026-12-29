@@ -28,7 +28,7 @@ Subline 是一个 Chrome 扩展，在 YouTube 和 X 的播放器中显示原文�
    ```
 
 2. 在 Chrome 地址栏打开 `chrome://extensions`，开启「开发者模式」。
-3. 点击「加载已解压的扩展程序」，选择项目中的 `dist/` 文件夹。
+3. 点击「加载已解压的扩展程序」，选择项目中的 `dist/dev/` 文件夹。
 4. 确认扩展列表中出现 `Subline · YYYYMMDD`，日期为打包机器的本地日期，例如 `Subline · 20260505`，设置页的版本号也显示为同一日期，例如 `20260505`，然后刷新已经打开的视频页面。
 
 ## 使用
@@ -65,4 +65,4 @@ npx playwright install chromium
 npm run verify
 ```
 
-`npm test` 运行单元测试。完整检查前需安装 Playwright 的 Chromium。`npm run verify` 运行 lint、类型检查、测试、上架版构建和浏览器回归。`npm run build:store` 可单独构建上架版，输出目录同为 `dist/`。
+`npm test` 运行单元测试。完整检查前需安装 Playwright 的 Chromium。`npm run verify` 运行 lint、类型检查、测试、上架版构建和浏览器回归。`npm run build:store` 可单独构建上架版，输出目录为 `dist/prod/`。

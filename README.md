@@ -28,7 +28,7 @@ These steps build the extension from source and install it in Chrome. You need C
    ```
 
 2. Open `chrome://extensions` in Chrome and turn on Developer mode.
-3. Click Load unpacked and select the project's `dist/` folder.
+3. Click Load unpacked and select the project's `dist/dev/` folder.
 4. Check that `Subline · YYYYMMDD` appears in the extension list, where the date is the build machine's local date, such as `Subline · 20260505`. The settings page shows the same date as its version, such as `20260505`. Then reload any open video pages.
 
 ## Usage
@@ -65,4 +65,4 @@ npx playwright install chromium
 npm run verify
 ```
 
-`npm test` runs the unit tests. Install Playwright's Chromium before the full check. `npm run verify` runs lint, type checks, tests, the store build, and browser regression tests. `npm run build:store` builds the store version on its own, also into `dist/`.
+`npm test` runs the unit tests. Install Playwright's Chromium before the full check. `npm run verify` runs lint, type checks, tests, the store build, and browser regression tests. `npm run build:store` builds the store version on its own into `dist/prod/`.
