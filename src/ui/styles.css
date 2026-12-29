@@ -1435,20 +1435,20 @@ input[aria-invalid="true"]:focus {
   }
 }
 .popup-body {
-  width: 360px;
-  min-width: 360px;
+  width: 288px;
+  min-width: 288px;
   max-height: 600px;
   overflow-y: auto;
   background: var(--surface);
 }
 .popup {
-  padding: 0 16px;
+  padding: 0 14px;
 }
 .popup-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 8px;
   min-height: 56px;
 }
 .brand-small {
@@ -1469,6 +1469,7 @@ input[aria-invalid="true"]:focus {
 .popup-settings {
   display: flex;
   align-items: center;
+  flex-shrink: 0;
   gap: 6px;
   min-height: 32px;
   margin-right: -8px;
@@ -1477,6 +1478,7 @@ input[aria-invalid="true"]:focus {
   color: var(--muted);
   font-size: 12px;
   font-weight: 600;
+  white-space: nowrap;
 }
 .popup-settings:hover {
   color: var(--text);
@@ -1609,7 +1611,7 @@ input[aria-invalid="true"]:focus {
   align-items: center;
   justify-content: center;
   min-height: 32px;
-  padding: 4px 8px;
+  padding: 4px 6px;
   border: 0;
   border-radius: 6px;
   background: transparent;
@@ -1710,7 +1712,7 @@ code.popup-model-id {
   grid-column: 1 / -1;
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
+  gap: 8px;
   margin: 8px 0 0;
 }
 .popup-usage-parts > div {
@@ -1741,6 +1743,7 @@ code.popup-model-id {
 .popup-save-state {
   display: flex;
   flex: 1;
+  min-width: 0;
   justify-content: flex-end;
   white-space: nowrap;
   align-items: center;
