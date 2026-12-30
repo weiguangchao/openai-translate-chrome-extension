@@ -16,14 +16,46 @@ const buildDate = [
   String(builtAt.getMonth() + 1).padStart(2, "0"),
   String(builtAt.getDate()).padStart(2, "0"),
 ].join("");
-const LOCAL_NAME = `Subline · ${buildDate}`;
-const alpha = process.argv.includes("--alpha");
-const outDir = alpha ? "dist/dev" : "dist/prod";
+const TARGETS = {
+  alpha: {
+    name: `Subline · ${buildDate}`,
+    outDir: "dist/dev",
+    useAlphaAssets: true,
+  },
+  preview: {
+    name: `Subline Preview · ${buildDate}`,
+    outDir: "dist/local",
+    useAlphaAssets: true,
+  },
+  store: {
+    name: "store",
+    outDir: "dist/prod",
+    useAlphaAssets: false,
+  },
+};
+const selectTarget = () => {
+  const isAlpha = process.argv.includes("--alpha");
+  const isPreview = process.argv.includes("--preview");
+  if (isAlpha && isPreview) {
+    throw new Error("Pass either --alpha or --preview, not both.");
+  }
+  if (isPreview) {
+    return TARGETS.preview;
+  }
+  if (isAlpha) {
+    return TARGETS.alpha;
+  }
+  return TARGETS.store;
+};
+const target = selectTarget();
+const { outDir, useAlphaAssets } = target;
 
 await buildPages({
   build: { outDir },
   define: {
-    __SUBLINE_BUILD_DATE__: alpha ? JSON.stringify(buildDate) : "undefined",
+    __SUBLINE_BUILD_DATE__: useAlphaAssets
+      ? JSON.stringify(buildDate)
+      : "undefined",
   },
 });
 
@@ -63,19 +95,19 @@ await Promise.all([
         bundle: true,
         format: "iife",
         loader: { ".svg": "text" },
-        plugins: alpha ? [alphaLogo] : [],
+        plugins: useAlphaAssets ? [alphaLogo] : [],
         target: "chrome120",
         minify: true,
       })
   ),
 ]);
 
-if (alpha) {
+if (useAlphaAssets) {
   const manifest = JSON.parse(
     await readFile(`${outDir}/manifest.json`, "utf-8")
   );
-  manifest.name = LOCAL_NAME;
-  manifest.action.default_title = LOCAL_NAME;
+  manifest.name = target.name;
+  manifest.action.default_title = target.name;
   await writeFile(
     `${outDir}/manifest.json`,
     `${JSON.stringify(manifest, null, 2)}\n`
@@ -91,6 +123,4 @@ if (alpha) {
   );
 }
 
-console.log(
-  `Chrome extension (${alpha ? LOCAL_NAME : "store"}) built in ${outDir}/`
-);
+console.log(`Chrome extension (${target.name}) built in ${outDir}/`);
