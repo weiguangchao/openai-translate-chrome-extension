@@ -233,6 +233,15 @@ describe("popup", () => {
     }
   });
 
+  it("opens the translation service section when clicking the model chip", async () => {
+    await render();
+    await click(".popup-model-chip");
+    expect(createTab).toHaveBeenCalledWith({
+      url: "chrome-extension://test/index.html#service",
+    });
+    expect(openOptionsPage).not.toHaveBeenCalled();
+  });
+
   it("opens the translation service section directly when consent is missing", async () => {
     stored.providerConsent = "";
     await render();

@@ -11,7 +11,6 @@ test("youtube: popup follows captions, quick controls, and active tabs", async (
     await p.settingsPage.reload();
     const status = p.settingsPage.getByRole("status", { name: "Page status" });
     await expect(status).toHaveText("Showing bilingual subtitles");
-    await p.settingsPage.getByText("Model and usage", { exact: true }).click();
     await expect(p.settingsPage.locator(".popup-model-id")).toHaveText(
       "e2e-fixed-model"
     );
