@@ -80,8 +80,13 @@ const write = (
   node.hidden = !text;
 };
 
-const OVERLAY_STYLE =
-  ':host{all:initial}.stack{position:absolute;left:50%;transform:translateX(-50%);width:max-content;max-width:89%;display:flex;flex-direction:column;align-items:center;padding:clamp(3px,0.9375cqw,6px) clamp(8px,2.5cqw,16px);border-radius:8px;box-sizing:border-box;text-align:center;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Helvetica Neue",Arial,sans-serif;line-height:1.46;pointer-events:none;transition:bottom 180ms ease}:host-context(.html5-video-player:not(.ytp-autohide)) .stack{bottom:max(13%,50px)!important}.stack:not(:has(>.line:not([hidden]))){display:none}.line{max-width:100%;padding:1px 0;white-space:normal;overflow-wrap:anywhere;text-shadow:0 1px 2px rgba(0,0,0,0.6);box-sizing:border-box}.error{color:#ffcc00!important}';
+const YOUTUBE_PLAYER_SELECTOR = ".html5-video-player";
+const YOUTUBE_PROGRESS_BAR_SELECTOR = ".ytp-progress-bar-container";
+const YOUTUBE_CHROME_BOTTOM_SELECTOR = ".ytp-chrome-bottom";
+const YOUTUBE_CONTROLS_FALLBACK_PX = 64;
+const YOUTUBE_CONTROLS_GAP_PX = 16;
+
+const OVERLAY_STYLE = `:host{all:initial}.stack{position:absolute;left:50%;transform:translateX(-50%);width:max-content;max-width:89%;display:flex;flex-direction:column;align-items:center;padding:clamp(3px,0.9375cqw,6px) clamp(8px,2.5cqw,16px);border-radius:8px;box-sizing:border-box;text-align:center;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Helvetica Neue",Arial,sans-serif;line-height:1.46;pointer-events:none;transition:bottom 180ms ease}:host-context(${YOUTUBE_PLAYER_SELECTOR}:not(.ytp-autohide)) .stack{bottom:calc(var(--subline-controls-height,${YOUTUBE_CONTROLS_FALLBACK_PX}px) + ${YOUTUBE_CONTROLS_GAP_PX}px)!important}.stack:not(:has(>.line:not([hidden]))){display:none}.line{max-width:100%;padding:1px 0;white-space:normal;overflow-wrap:anywhere;text-shadow:0 1px 2px rgba(0,0,0,0.6);box-sizing:border-box}.error{color:#ffcc00!important}`;
 
 export class SubtitleOverlay {
   private player: HTMLElement | null = null;
@@ -90,6 +95,8 @@ export class SubtitleOverlay {
   private translation: HTMLDivElement | null = null;
   private positioned = false;
   private layers: HTMLElement[] = [];
+  private controlsObserver: ResizeObserver | null = null;
+  private readonly observedControls = new Set<HTMLElement>();
 
   showsIn(player: HTMLElement): boolean {
     return this.player === player && Boolean(this.host?.isConnected);
@@ -125,6 +132,66 @@ export class SubtitleOverlay {
     shadow.append(css, stack);
     this.updateStyle(settings);
     player.append(this.host);
+    this.observeControls(player);
+  }
+
+  private observeControls(player: HTMLElement): void {
+    if (!player.matches(YOUTUBE_PLAYER_SELECTOR)) {
+      return;
+    }
+    this.syncControlsHeight();
+    if (typeof ResizeObserver !== "function") {
+      return;
+    }
+    this.controlsObserver = new ResizeObserver(() => {
+      this.syncControlsHeight();
+    });
+    this.observeControlsTargets(player);
+  }
+
+  private observeControlsTargets(player: HTMLElement): void {
+    if (!this.controlsObserver) {
+      return;
+    }
+    for (const element of this.observedControls) {
+      if (!element.isConnected) {
+        this.controlsObserver.unobserve(element);
+        this.observedControls.delete(element);
+      }
+    }
+    const targets = [
+      player,
+      player.querySelector<HTMLElement>(YOUTUBE_CHROME_BOTTOM_SELECTOR),
+      player.querySelector<HTMLElement>(YOUTUBE_PROGRESS_BAR_SELECTOR),
+    ];
+    for (const target of targets) {
+      if (target && !this.observedControls.has(target)) {
+        this.controlsObserver.observe(target);
+        this.observedControls.add(target);
+      }
+    }
+  }
+
+  private syncControlsHeight(): void {
+    if (!this.player || !this.host) {
+      return;
+    }
+    this.observeControlsTargets(this.player);
+    const controls =
+      this.player.querySelector<HTMLElement>(YOUTUBE_PROGRESS_BAR_SELECTOR) ??
+      this.player.querySelector<HTMLElement>(YOUTUBE_CHROME_BOTTOM_SELECTOR);
+    if (!controls) {
+      return;
+    }
+    const playerRect = this.player.getBoundingClientRect();
+    const controlsRect = controls.getBoundingClientRect();
+    if (playerRect.height <= 0 || controlsRect.height <= 0) {
+      return;
+    }
+    const height = Math.round(playerRect.bottom - controlsRect.top);
+    if (height > 0 && height < playerRect.height) {
+      this.host.style.setProperty("--subline-controls-height", `${height}px`);
+    }
   }
 
   updateStyle(settings: PublicSettings): void {
@@ -152,6 +219,9 @@ export class SubtitleOverlay {
 
   unmount(): void {
     this.hide([]);
+    this.controlsObserver?.disconnect();
+    this.controlsObserver = null;
+    this.observedControls.clear();
     if (this.player) {
       this.player.classList.remove("subline-player", "subline-captions");
       if (this.positioned && this.player.style.position === "relative") {

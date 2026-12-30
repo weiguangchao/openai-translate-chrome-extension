@@ -489,6 +489,91 @@ describe("caption controller behavior", () => {
     });
   });
 
+  it("tracks the YouTube progress bar height and updates --subline-controls-height on resize", async () => {
+    let triggerResize: (() => void) | undefined;
+    const observed = new Set<Element>();
+    const onDisconnect = vi.fn<() => void>();
+    vi.stubGlobal(
+      "ResizeObserver",
+      class implements ResizeObserver {
+        // oxlint-disable-next-line promise/prefer-await-to-callbacks -- ResizeObserver API shape
+        constructor(callback: ResizeObserverCallback) {
+          triggerResize = () => {
+            // oxlint-disable-next-line promise/prefer-await-to-callbacks -- ResizeObserver API shape
+            callback([], this);
+          };
+        }
+        // oxlint-disable-next-line class-methods-use-this -- ResizeObserver API shape
+        observe(target: Element) {
+          observed.add(target);
+        }
+        // oxlint-disable-next-line class-methods-use-this -- ResizeObserver API shape
+        unobserve(target: Element) {
+          observed.delete(target);
+        }
+        // oxlint-disable-next-line class-methods-use-this -- ResizeObserver API shape
+        disconnect() {
+          onDisconnect();
+        }
+      }
+    );
+    const player = required(
+      document.querySelector<HTMLElement>("#player"),
+      "#player"
+    );
+    player.className = "html5-video-player";
+    const chrome = document.createElement("div");
+    chrome.className = "ytp-chrome-bottom";
+    const progress = document.createElement("div");
+    progress.className = "ytp-progress-bar-container";
+    chrome.append(progress);
+    player.append(chrome);
+    let progressFromBottom = 62;
+    player.getBoundingClientRect = () => new DOMRect(0, 0, 1440, 900);
+    progress.getBoundingClientRect = () =>
+      new DOMRect(12, 900 - progressFromBottom, 1416, 6);
+
+    const settings = { ...consentedSettings, apiKey: "key", model: "model" };
+    controller = new CaptionController(getPlatform, publicSettings(settings));
+    await vi.advanceTimersByTimeAsync(0);
+
+    const host = required(
+      document.querySelector<HTMLElement>("[data-subline-overlay]"),
+      "overlay host"
+    );
+    const initial = host.style.getPropertyValue("--subline-controls-height");
+    const observedAll =
+      observed.has(player) && observed.has(chrome) && observed.has(progress);
+
+    progressFromBottom = 78;
+    triggerResize?.();
+    const afterBigMode = host.style.getPropertyValue(
+      "--subline-controls-height"
+    );
+
+    progress.getBoundingClientRect = () => new DOMRect(0, 0, 0, 0);
+    triggerResize?.();
+    const afterZeroRect = host.style.getPropertyValue(
+      "--subline-controls-height"
+    );
+
+    controller.destroy();
+    controller = undefined;
+
+    expect({
+      initial,
+      observedAll,
+      afterBigMode,
+      afterZeroRect,
+    }).toStrictEqual({
+      initial: "62px",
+      observedAll: true,
+      afterBigMode: "78px",
+      afterZeroRect: "78px",
+    });
+    expect(onDisconnect).toHaveBeenCalledOnce();
+  });
+
   it("shows only the translation when translation-only is on and switches in place", async () => {
     const settings = {
       ...consentedSettings,
