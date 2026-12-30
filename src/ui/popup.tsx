@@ -1,10 +1,4 @@
-import {
-  Check,
-  ChevronDown,
-  ChevronRight,
-  CircleAlert,
-  Settings2,
-} from "lucide-react";
+import { Check, ChevronRight, CircleAlert, Settings2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { t } from "../shared/i18n";
@@ -297,28 +291,57 @@ const PopupModel = ({
   model,
   ready,
   placeholder,
+  onOpenService,
 }: {
   model: string;
   ready: boolean;
   placeholder: string;
-}) => (
-  <section className="popup-model" aria-labelledby="popup-model-label">
-    <div className="popup-model-row">
-      <h2 id="popup-model-label">{t("模型", "Model", "模型", "モデル")}</h2>
-      {ready && model.trim() ? (
-        <code className="popup-model-id" title={model}>
-          {model}
-        </code>
-      ) : (
-        <p className="popup-model-empty">
-          {ready
-            ? t("未配置", "Not configured", "未設定", "未設定")
-            : placeholder}
-        </p>
+  onOpenService: () => void;
+}) => {
+  const trimmed = model.trim();
+  if (!ready) {
+    return (
+      <span className="popup-model-chip is-empty">
+        <span className="popup-model-empty">{placeholder}</span>
+      </span>
+    );
+  }
+  if (!trimmed) {
+    const label = t("未配置", "Not configured", "未設定", "未設定");
+    return (
+      <button
+        type="button"
+        className="popup-model-chip is-empty"
+        title={label}
+        aria-label={t(
+          "模型未配置，打开翻译服务设置",
+          "Model not configured. Open translation service settings",
+          "尚未設定模型，開啟翻譯服務設定",
+          "モデル未設定。翻訳サービス設定を開く"
+        )}
+        onClick={onOpenService}
+      >
+        <span className="popup-model-empty">{label}</span>
+      </button>
+    );
+  }
+  return (
+    <button
+      type="button"
+      className="popup-model-chip"
+      title={trimmed}
+      aria-label={t(
+        `模型：${trimmed}`,
+        `Model: ${trimmed}`,
+        `模型：${trimmed}`,
+        `モデル：${trimmed}`
       )}
-    </div>
-  </section>
-);
+      onClick={onOpenService}
+    >
+      <code className="popup-model-id">{trimmed}</code>
+    </button>
+  );
+};
 
 const PopupTokens = ({
   usage,
@@ -330,40 +353,92 @@ const PopupTokens = ({
   placeholder: string;
 }) => {
   const total = tokenTotal(usage);
+  const cached = Math.min(usage.cache, usage.input);
+  const inputPercent = total > 0 ? (usage.input / total) * 100 : 0;
+  const outputPercent = total > 0 ? (usage.output / total) * 100 : 0;
+  const cacheWithinInput = usage.input > 0 ? (cached / usage.input) * 100 : 0;
+  const uncachedWithinInput = Math.max(0, 100 - cacheWithinInput);
   const parts = [
-    [t("输入", "Input", "輸入", "入力"), usage.input, "popup-usage-input"],
-    [t("输出", "Output", "輸出", "出力"), usage.output, "popup-usage-output"],
+    [
+      t("输入", "Input", "輸入", "入力"),
+      usage.input,
+      "popup-usage-input",
+      "popup-usage-dot-input",
+    ],
     [
       t("缓存", "Cache", "快取", "キャッシュ"),
       usage.cache,
       "popup-usage-cache",
+      "popup-usage-dot-cache",
+    ],
+    [
+      t("输出", "Output", "輸出", "出力"),
+      usage.output,
+      "popup-usage-output",
+      "popup-usage-dot-output",
     ],
   ] as const;
   return (
     <section className="popup-usage" aria-labelledby="popup-usage-label">
-      <h2 id="popup-usage-label">
-        {t("Token 消耗", "Token usage", "Token 用量", "Token 使用量")}
-      </h2>
-      <p
-        className="popup-usage-total"
-        title={ready ? formatExactTokens(total) : undefined}
-        aria-label={
-          ready
-            ? t(
-                `总共 ${formatExactTokens(total)}`,
-                `Total ${formatExactTokens(total)}`,
-                `總計 ${formatExactTokens(total)}`,
-                `合計 ${formatExactTokens(total)}`
-              )
-            : placeholder
-        }
-      >
-        {ready ? formatTokenCount(total) : placeholder}
-      </p>
+      <div className="popup-usage-head">
+        <h2 id="popup-usage-label">
+          {t("Token 消耗", "Token usage", "Token 用量", "Token 使用量")}
+        </h2>
+        <p
+          className="popup-usage-total"
+          title={ready ? formatExactTokens(total) : undefined}
+          aria-label={
+            ready
+              ? t(
+                  `总共 ${formatExactTokens(total)}`,
+                  `Total ${formatExactTokens(total)}`,
+                  `總計 ${formatExactTokens(total)}`,
+                  `合計 ${formatExactTokens(total)}`
+                )
+              : placeholder
+          }
+        >
+          {ready ? formatTokenCount(total) : placeholder}
+        </p>
+      </div>
+      <div className="popup-usage-bar" aria-hidden>
+        {ready && total > 0 && (
+          <>
+            {usage.input > 0 && (
+              <span
+                className="popup-usage-bar-input"
+                style={{ width: `${inputPercent}%` }}
+              >
+                {uncachedWithinInput > 0 && (
+                  <span
+                    className="popup-usage-bar-uncached"
+                    style={{ width: `${uncachedWithinInput}%` }}
+                  />
+                )}
+                {cacheWithinInput > 0 && (
+                  <span
+                    className="popup-usage-bar-cache"
+                    style={{ width: `${cacheWithinInput}%` }}
+                  />
+                )}
+              </span>
+            )}
+            {usage.output > 0 && (
+              <span
+                className="popup-usage-bar-output"
+                style={{ width: `${outputPercent}%` }}
+              />
+            )}
+          </>
+        )}
+      </div>
       <dl className="popup-usage-parts">
-        {parts.map(([label, value, className]) => (
+        {parts.map(([label, value, className, dotClass]) => (
           <div key={label}>
-            <dt>{label}</dt>
+            <dt>
+              <i className={dotClass} aria-hidden />
+              {label}
+            </dt>
             <dd
               className={className}
               title={ready ? formatExactTokens(value) : undefined}
@@ -571,24 +646,34 @@ export const Popup = () => {
             />
           </fieldset>
         </div>
-        <output
-          className="popup-page-status"
-          data-status={pageStatus}
-          aria-atomic="true"
-          aria-label={t(
-            "本页状态",
-            "Page status",
-            "本頁狀態",
-            "このページの状態"
-          )}
-        >
-          {pageStatus === "error" ? (
-            <CircleAlert size={14} aria-hidden />
-          ) : (
-            <i aria-hidden />
-          )}
-          {statusText}
-        </output>
+        <div className="popup-status-row">
+          <output
+            className="popup-page-status"
+            data-status={pageStatus}
+            aria-atomic="true"
+            aria-label={t(
+              "本页状态",
+              "Page status",
+              "本頁狀態",
+              "このページの状態"
+            )}
+          >
+            {pageStatus === "error" ? (
+              <CircleAlert size={14} aria-hidden />
+            ) : (
+              <i aria-hidden />
+            )}
+            {statusText}
+          </output>
+          <PopupModel
+            model={settings.model}
+            ready={ready}
+            placeholder={placeholder}
+            onOpenService={() => {
+              void options("service");
+            }}
+          />
+        </div>
         {needsSetup && (
           <button
             type="button"
@@ -631,19 +716,7 @@ export const Popup = () => {
         />
       </fieldset>
 
-      <details className="popup-details">
-        <summary>
-          {t("模型与用量", "Model and usage", "模型與用量", "モデルと使用量")}
-          <ChevronDown size={15} aria-hidden />
-        </summary>
-        <PopupModel
-          model={settings.model}
-          ready={ready}
-          placeholder={placeholder}
-        />
-
-        <PopupTokens usage={usage} ready={ready} placeholder={placeholder} />
-      </details>
+      <PopupTokens usage={usage} ready={ready} placeholder={placeholder} />
 
       {error && (
         <p role="alert" className="popup-error">
