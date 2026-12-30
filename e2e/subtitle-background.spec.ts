@@ -55,6 +55,58 @@ test("youtube: bilingual captions share one fitted background", async ({}, info)
       original.height + translated.height + 6 + padding.y,
       0
     );
+
+    await p.page.locator("#player").evaluate((node) => {
+      node.style.height = "900px";
+      const chrome = document.createElement("div");
+      chrome.className = "ytp-chrome-bottom";
+      chrome.style.cssText =
+        "position:absolute;left:0;right:0;bottom:0;height:59px;";
+      const progress = document.createElement("div");
+      progress.className = "ytp-progress-bar-container";
+      progress.style.cssText =
+        "position:absolute;left:12px;right:12px;bottom:56px;height:6px;";
+      chrome.append(progress);
+      node.append(chrome);
+    });
+    const gapAboveProgressBar = async () => {
+      const progressBox = required(
+        await p.page.locator(".ytp-progress-bar-container").boundingBox(),
+        "progress bar box"
+      );
+      const stackBox = required(await background.boundingBox(), "stack box");
+      return Math.round(progressBox.y - (stackBox.y + stackBox.height));
+    };
+    await expect.poll(gapAboveProgressBar).toBe(16);
+
+    await p.page.locator("#player").evaluate((node) => {
+      const chrome = node.querySelector<HTMLElement>(".ytp-chrome-bottom");
+      const progress = node.querySelector<HTMLElement>(
+        ".ytp-progress-bar-container"
+      );
+      if (chrome && progress) {
+        chrome.style.height = "75px";
+        progress.style.bottom = "72px";
+      }
+    });
+    await expect.poll(gapAboveProgressBar).toBe(16);
+
+    await p.page.locator("#player").evaluate((node) => {
+      node.classList.add("ytp-autohide");
+    });
+    await expect
+      .poll(async () => {
+        const playerBox = required(
+          await p.page.locator("#player").boundingBox(),
+          "player box"
+        );
+        const stackBox = required(await background.boundingBox(), "stack box");
+        return Math.round(
+          playerBox.y + playerBox.height - (stackBox.y + stackBox.height)
+        );
+      })
+      .toBe(18);
+
     await p.settings({ translationOnly: true });
     await expect(p.original).toBeHidden();
     await expect(p.translated).toBeVisible();
