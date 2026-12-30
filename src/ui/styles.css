@@ -1147,7 +1147,7 @@ input[aria-invalid="true"]:focus {
   width: fit-content;
   max-width: 100%;
   margin: 0 auto;
-  padding: 8px 20px;
+  padding: 6px 16px;
   border-radius: 8px;
   display: flex;
   flex-direction: column;

@@ -23,6 +23,7 @@ test("youtube: bilingual captions share one fitted background", async ({}, info)
       "rgba(255, 255, 255, 0.04) 0px 0px 0px 1px inset"
     );
     await expect(background).toHaveCSS("gap", "6px");
+    await expect(background).toHaveCSS("padding", "6px 16px");
     await expect(p.original).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
     await expect(p.translated).toHaveCSS(
       "background-color",
@@ -92,6 +93,7 @@ test("x: captions resize with a small player without losing text", async ({}, in
       await expect(p.original).toHaveCSS("font-size", "15px");
       await expect(p.translated).toHaveCSS("font-size", "14px");
       await expect(background).toHaveCSS("gap", "3.75px");
+      await expect(background).toHaveCSS("padding", "3.75px 10px");
       await p.pair(longCaptionParts[0], longTranslations[0]);
       const player = required(
         await p.page.locator("#player").boundingBox(),
