@@ -128,6 +128,12 @@ export class CaptionTranslator {
     return this.caption?.line.kind === "ready" ? this.caption.provider : null;
   }
 
+  get translation(): string | null {
+    return this.caption?.line.kind === "ready"
+      ? this.caption.line.translation
+      : null;
+  }
+
   get pageStatus(): PageStatus {
     const kind = this.caption?.line.kind ?? "none";
     switch (kind) {

@@ -258,7 +258,8 @@ export class CaptionController {
         this.video,
         this.shown,
         this.translator.state,
-        this.translator.provider
+        this.translator.provider,
+        this.translator.translation
       );
     }
     if (!this.destroyed) {

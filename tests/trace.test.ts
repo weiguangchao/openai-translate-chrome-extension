@@ -4,6 +4,7 @@ import { TraceReporter } from "../src/core/trace";
 import {
   readTraceRequest,
   TRACE_ATTRIBUTE,
+  TRACE_CAPTION_LIMIT,
   TRACE_REFRESH_ATTRIBUTE,
   TRACE_WORKER_ATTRIBUTE,
 } from "../src/shared/trace";
@@ -211,5 +212,69 @@ describe("trace reporting", () => {
     expect(
       readTraceRequest({ ...message, provider: "unknown" })
     ).not.toHaveProperty("provider");
+  });
+
+  it("records full displayed source and translation only for ready captions within the caption limit", () => {
+    const send = vi.fn<(event: object) => void>();
+    const reporter = new TraceReporter(send, () => "subline-id");
+    document.documentElement.setAttribute(TRACE_ATTRIBUTE, "quality-run");
+    const longSource = "A".repeat(80);
+    const longTranslation = "译".repeat(80);
+    const caption = {
+      text: longSource,
+      language: "en" as const,
+      targetLanguage: "zh-CN",
+      cue: 2,
+      start: 10,
+      end: 14,
+      segment: 0,
+    };
+
+    reporter.note(video(10.5), caption, "loading", null, longTranslation);
+    const loadingMessage = required(send.mock.calls.at(-1)?.[0], "loading");
+    expect({
+      hasSource: "source" in loadingMessage,
+      hasTranslation: "translation" in loadingMessage,
+    }).toStrictEqual({
+      hasSource: false,
+      hasTranslation: false,
+    });
+
+    reporter.note(video(11), caption, "ready", "openai", longTranslation);
+    const readyMessage = required(send.mock.calls.at(-1)?.[0], "ready");
+    expect(readyMessage).toMatchObject({
+      state: "ready",
+      provider: "openai",
+      text: "A".repeat(40),
+      source: longSource,
+      translation: longTranslation,
+    });
+    expect(readTraceRequest(readyMessage)).toMatchObject({
+      text: "A".repeat(40),
+      source: longSource,
+      translation: longTranslation,
+    });
+    expect(
+      readTraceRequest({
+        ...readyMessage,
+        source: ` ${"s".repeat(TRACE_CAPTION_LIMIT + 50)} `,
+        translation: ` ${"t".repeat(TRACE_CAPTION_LIMIT + 50)} `,
+      })
+    ).toMatchObject({
+      source: "s".repeat(TRACE_CAPTION_LIMIT),
+      translation: "t".repeat(TRACE_CAPTION_LIMIT),
+    });
+    const blank = readTraceRequest({
+      ...readyMessage,
+      source: "   ",
+      translation: "",
+    });
+    expect({
+      hasSource: "source" in blank,
+      hasTranslation: "translation" in blank,
+    }).toStrictEqual({
+      hasSource: false,
+      hasTranslation: false,
+    });
   });
 });
