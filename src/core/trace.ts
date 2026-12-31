@@ -1,6 +1,7 @@
 import type { ProviderKind } from "../shared/settings";
 import {
   TRACE_ATTRIBUTE,
+  TRACE_CAPTION_LIMIT,
   TRACE_REFRESH_ATTRIBUTE,
   TRACE_TEXT_LIMIT,
   TRACE_WORKER_ATTRIBUTE,
@@ -39,7 +40,8 @@ export class TraceReporter {
     video: HTMLVideoElement,
     caption: TraceCaption | null,
     state: ViewState,
-    provider: ProviderKind | null = null
+    provider: ProviderKind | null = null,
+    translation: string | null = null
   ): void {
     const run = document.documentElement.getAttribute(TRACE_ATTRIBUTE);
     if (run === null || run.length === 0) {
@@ -51,12 +53,21 @@ export class TraceReporter {
     if (root.getAttribute(TRACE_WORKER_ATTRIBUTE) !== id) {
       root.setAttribute(TRACE_WORKER_ATTRIBUTE, id);
     }
+    const shownTranslation =
+      state === "ready" && translation !== null && translation.trim()
+        ? translation.trim().slice(0, TRACE_CAPTION_LIMIT)
+        : null;
+    const shownSource =
+      shownTranslation !== null && caption !== null && caption.text.trim()
+        ? caption.text.trim().slice(0, TRACE_CAPTION_LIMIT)
+        : null;
     const key = JSON.stringify([
       run,
       root.getAttribute(TRACE_REFRESH_ATTRIBUTE),
       caption,
       state,
       provider,
+      shownTranslation,
       video.paused,
       video.seeking,
     ]);
@@ -77,6 +88,8 @@ export class TraceReporter {
       seeking: video.seeking,
       state,
       ...(provider && { provider }),
+      ...(shownSource !== null && { source: shownSource }),
+      ...(shownTranslation !== null && { translation: shownTranslation }),
       ...(caption && {
         ...caption,
         text: caption.text.slice(0, TRACE_TEXT_LIMIT),

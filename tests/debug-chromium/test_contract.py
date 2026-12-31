@@ -40,7 +40,8 @@ class SublineContract(unittest.TestCase):
     def test_view_event_fields(self):
         trace = source("src/shared/trace.ts")
         self.assertIn("const event: TraceEvent = { run, t: time, state, paused, seeking };", trace)
-        for field, value in (("cue", "cue"), ("start", "start"), ("seg", "segment"), ("text", "text")):
+        for field, value in (("cue", "cue"), ("start", "start"), ("seg", "segment"),
+                             ("text", "text"), ("source", "source"), ("translation", "translation")):
             self.assertIn(f"event.{field} = {value}", trace)
         self.assertIn('printTrace({ e: "view", tab: consumer,', source("src/extension/background.ts"))
 

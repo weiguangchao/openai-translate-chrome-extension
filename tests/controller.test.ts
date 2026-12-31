@@ -751,6 +751,8 @@ describe("caption controller behavior", () => {
         seeking: false,
         state: "ready",
         provider: "openai",
+        source: "Timed cue.",
+        translation: "译文 Timed cue.",
         text: "Timed cue.",
         language: "en",
         targetLanguage: "zh-CN",

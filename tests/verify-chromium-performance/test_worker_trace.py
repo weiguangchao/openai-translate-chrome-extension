@@ -280,6 +280,24 @@ class Batches(unittest.TestCase):
             [(1, "openai", True), (2, "microsoft", True), (3, None, False)],
         )
 
+    def test_sentences_keep_full_displayed_source_translation_and_languages(self):
+        long_source = "A" * 60
+        views = (
+            playing(1, [1.0], start=10.0, state="loading", cue=1, stamp=0.0,
+                    text=long_source[:40], language="en", targetLanguage="zh-CN")
+            + playing(1, [1.0], start=12.0, cue_start=10.0, state="ready", cue=1, stamp=2000.0,
+                      text=long_source[:40], source=long_source, translation="完整译文",
+                      provider="openai", language="en", targetLanguage="zh-CN")
+            + playing(1, [1.0], start=14.0, state="loading", cue=2, stamp=4000.0, text="Pending")
+        )
+        sentences = wt.summarize(as_events(views), "r", 0, 6.0)["sentences"]
+        self.assertEqual(sentences[0]["source"], long_source)
+        self.assertEqual(sentences[0]["translation"], "完整译文")
+        self.assertEqual(sentences[0]["language"], "en")
+        self.assertEqual(sentences[0]["targetLanguage"], "zh-CN")
+        self.assertNotIn("source", sentences[1])
+        self.assertNotIn("translation", sentences[1])
+
     def test_sliding_cue_indices_group_by_sentence_not_reused_index(self):
         views = [
             # Live -> timeline handoff for the same sentence stays one sentence.

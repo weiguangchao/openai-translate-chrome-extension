@@ -9,6 +9,7 @@ export const TRACE_REFRESH_ATTRIBUTE = "data-subline-trace-refresh";
 export const TRACE_WORKER_ATTRIBUTE = "data-subline-trace-worker";
 export const TRACE_PREFIX = "[subline] ";
 export const TRACE_TEXT_LIMIT = 40;
+export const TRACE_CAPTION_LIMIT = 5000;
 
 export type ViewState = "empty" | "loading" | "ready" | "timeout" | "error";
 const VIEW_STATES: ReadonlySet<string> = new Set([
@@ -31,6 +32,8 @@ export interface TraceRequest {
   end?: number;
   segment?: number;
   text?: string;
+  source?: string;
+  translation?: string;
   language?: Language;
   targetLanguage?: string;
   provider?: ProviderKind;
@@ -67,6 +70,14 @@ const addOptionalTimingFields = (event: TraceEvent, message: object): void => {
   }
 };
 
+const readTraceCaptionText = (value: unknown): string | null => {
+  if (typeof value !== "string") {
+    return null;
+  }
+  const trimmed = value.trim();
+  return trimmed ? trimmed.slice(0, TRACE_CAPTION_LIMIT) : null;
+};
+
 const addOptionalMetadataFields = (
   event: TraceEvent,
   message: object
@@ -74,6 +85,18 @@ const addOptionalMetadataFields = (
   const text = "text" in message ? message.text : undefined;
   if (typeof text === "string" && text) {
     event.text = text.slice(0, TRACE_TEXT_LIMIT);
+  }
+  const source = readTraceCaptionText(
+    "source" in message ? message.source : undefined
+  );
+  if (source !== null) {
+    event.source = source;
+  }
+  const translation = readTraceCaptionText(
+    "translation" in message ? message.translation : undefined
+  );
+  if (translation !== null) {
+    event.translation = translation;
   }
   if ("language" in message && typeof message.language === "string") {
     const language = supportedLanguage(message.language);

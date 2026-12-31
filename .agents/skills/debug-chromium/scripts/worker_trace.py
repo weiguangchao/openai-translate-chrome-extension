@@ -105,6 +105,10 @@ def walk(window):
                     "hasStart": "start" in view,
                     "seg": view.get("seg"),
                     "text": view.get("text", ""),
+                    "source": None,
+                    "translation": None,
+                    "language": view.get("language"),
+                    "targetLanguage": view.get("targetLanguage"),
                     "ready": None,
                     "readyStamp": None,
                     "provider": None,
@@ -119,9 +123,18 @@ def walk(window):
                 current["hasStart"] = True
                 current["cue"] = view.get("cue")
                 current["seg"] = view.get("seg")
-            if state == "ready" and current["ready"] is None:
-                current["ready"], current["readyStamp"] = view["t"], stamp
-                current["provider"] = view.get("provider")
+            if current["language"] is None and view.get("language"):
+                current["language"] = view["language"]
+            if current["targetLanguage"] is None and view.get("targetLanguage"):
+                current["targetLanguage"] = view["targetLanguage"]
+            if state == "ready":
+                if current["ready"] is None:
+                    current["ready"], current["readyStamp"] = view["t"], stamp
+                    current["provider"] = view.get("provider")
+                if current["source"] is None and view.get("source"):
+                    current["source"] = view["source"]
+                if current["translation"] is None and view.get("translation"):
+                    current["translation"] = view["translation"]
         if state == "loading":
             if episode is None:
                 episode = {"at": view["t"], "seconds": 0.0, "then": "end", "seg": view.get("seg"),
@@ -343,6 +356,10 @@ def summarize(events, run, started, played, since=None, before=0.0):
             "firstStamp": s["firstStamp"],
             "lastStamp": s["lastStamp"],
             **({"provider": s["provider"]} if s["provider"] is not None else {}),
+            **({"source": s["source"]} if s["source"] is not None else {}),
+            **({"translation": s["translation"]} if s["translation"] is not None else {}),
+            **({"language": s["language"]} if s["language"] is not None else {}),
+            **({"targetLanguage": s["targetLanguage"]} if s["targetLanguage"] is not None else {}),
         }
         for s in sentences
     ]

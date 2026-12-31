@@ -1,6 +1,8 @@
 """The results table follows the reporting rules without a browser."""
 import json
 from pathlib import Path
+import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -79,9 +81,9 @@ class Table(unittest.TestCase):
         output.run(cases[0], trips=[1.0])
         output.run(cases[1], trips=[2.0], ready=16.0)
         header, row = self.rows(report.report(self.root))
-        self.assertEqual(header, '| 平台 | 有效组数 | 打开等待中位数 s | 跳转等待中位数 s | 播放 loading | Provider p90 s | 成功样本 | Invalid 率 | 备注 |')
+        self.assertEqual(header, '| 平台 | 有效组数 | 打开等待中位数 s | 跳转等待中位数 s | 播放 loading | Provider p90 s | 成功样本 | Invalid 率 | 翻译准确性 | 备注 |')
         self.assertIn('| YouTube | 2/2 | 2.50 (2/2) |', row)
-        self.assertTrue(row.endswith('| - |'), row)
+        self.assertTrue(row.endswith('| - | - |'), row)
 
     def test_missing_case_keeps_planned_denominator_and_missing_waits_are_unavailable(self):
         cases = [case('x1', 'https://x.com/a/status/1', 1), case('x2', 'https://x.com/a/status/1', 2)]
@@ -90,7 +92,7 @@ class Table(unittest.TestCase):
         text = report.report(self.root)
         _, row = self.rows(text)
         self.assertTrue(row.startswith('| X | 1/2 | - | - |'), row)
-        self.assertTrue(row.endswith('| 部分用例未运行；等待无就绪译文 |'), row)
+        self.assertTrue(row.endswith('| - | 部分用例未运行；等待无就绪译文 |'), row)
         self.assertIn('x2: no timing-valid attempt (0 tried)', text)
 
     def test_loading_share_sums_rate_converted_seconds_instead_of_averaging_percentages(self):
@@ -113,7 +115,7 @@ class Table(unittest.TestCase):
         cases = [case('y1', 'https://www.youtube.com/watch?v=a', 1)]
         Output(self.root, cases).run(cases[0], trips=[], failed_trip=3.0)
         _, row = self.rows(report.report(self.root))
-        self.assertIn('| - | 0 | - | Provider p90 无成功样本；Invalid 率无已完成回复 |', row)
+        self.assertIn('| - | 0 | - | - | Provider p90 无成功样本；Invalid 率无已完成回复 |', row)
 
     def test_invalid_attempts_are_excluded_and_named(self):
         cases = [case('y1', 'https://www.youtube.com/watch?v=a', 1)]
@@ -122,7 +124,7 @@ class Table(unittest.TestCase):
         output.run(cases[0], attempt=2, trips=[1.0])
         text = report.report(self.root)
         _, row = self.rows(text)
-        self.assertIn('| 1.00 | 1 | 0.00% (0/1) | - |', row)
+        self.assertIn('| 1.00 | 1 | 0.00% (0/1) | - | - |', row)
         self.assertIn('y1 attempt 1 excluded: playing: rateMismatch', text)
 
     def test_write_saves_the_table_next_to_the_results(self):
@@ -165,26 +167,26 @@ class Table(unittest.TestCase):
         by_key = {tuple(row.split(' | ')[0:2]): row for row in rows}
         self.assertEqual(
             by_key[('| YouTube', 'unrun')],
-            '| YouTube | unrun | 0/2 | - | - | - | - | 0 | - | 未运行 |',
+            '| YouTube | unrun | 0/2 | - | - | - | - | 0 | - | - | 未运行 |',
         )
         self.assertEqual(
             by_key[('| YouTube', 'ad')],
-            '| YouTube | ad | 0/2 | - | - | - | - | 0 | - | 播放广告 |',
+            '| YouTube | ad | 0/2 | - | - | - | - | 0 | - | - | 播放广告 |',
         )
         self.assertEqual(
             by_key[('| X', 'ad')],
-            '| X | ad | 0/1 | - | - | - | - | 0 | - | 未运行 |',
+            '| X | ad | 0/1 | - | - | - | - | 0 | - | - | 未运行 |',
         )
         self.assertEqual(
             by_key[('| YouTube', 'mixed')],
-            '| YouTube | mixed | 0/2 | - | - | - | - | 0 | - | 无有效样本 |',
+            '| YouTube | mixed | 0/2 | - | - | - | - | 0 | - | - | 无有效样本 |',
         )
         self.assertIn(
-            '| - | - | 0 (部分缺失) | - | 部分用例未运行；播放 loading 无字幕状态；Provider p90 缺少 trace；Invalid 率缺少 trace |',
+            '| - | - | 0 (部分缺失) | - | - | 部分用例未运行；播放 loading 无字幕状态；Provider p90 缺少 trace；Invalid 率缺少 trace |',
             by_key[('| YouTube', 'empty')],
         )
         self.assertIn(
-            '| - | 0 | - | Provider p90 无成功样本；Invalid 率无已完成回复 |',
+            '| - | 0 | - | - | Provider p90 无成功样本；Invalid 率无已完成回复 |',
             by_key[('| X', 'empty')],
         )
 
@@ -220,7 +222,165 @@ class Table(unittest.TestCase):
         _, row = self.rows(report.report(self.root))
         # y1 completed: id1(ok), id2(invalid), id4(deduped -> invalid) => 2/3
         # y2 completed: id1(ok), id3(ok) => 0/2; pooled => 2/5 = 40.00%
-        self.assertIn('| 1 | 40.00% (2/5) | - |', row)
+        self.assertIn('| 1 | 40.00% (2/5) | - | - |', row)
+
+    def test_samples_export_deduplicates_displayed_pairs_and_preserves_boundary_upgrades(self):
+        cases = [
+            case('x1', 'https://x.com/a/status/1', 1),
+            case('x2', 'https://x.com/a/status/1', 2),
+        ]
+        output = Output(self.root, cases)
+        folder1 = output.run(cases[0], phase_files={
+            'opening': {
+                'batches': [],
+                'sentences': [
+                    {'cue': 1, 'at': 10.0, 'lag': 0.1, 'provider': 'openai', 'text': 'Hello world',
+                     'source': 'Hello world, full caption text.', 'translation': '你好世界，完整字幕文本。',
+                     'language': 'en', 'targetLanguage': 'zh-CN'},
+                ],
+            },
+            'landing': {
+                'batches': [],
+                'sentences': [
+                    {'cue': 10, 'start': 343.0, 'at': 343.0, 'lag': None, 'text': 'Boundary line',
+                     'first': 343.0, 'last': 344.9, 'firstStamp': 50000, 'lastStamp': 51900},
+                ],
+            },
+            'playing': {
+                'batches': [],
+                'sentences': [
+                    {'cue': 10, 'start': 343.0, 'at': 345.1, 'lag': 1.1, 'provider': 'openai',
+                     'text': 'Boundary line', 'source': 'Boundary line continued.', 'translation': '边界字幕继续。',
+                     'first': 345.1, 'last': 347.0, 'firstStamp': 52100, 'lastStamp': 54000},
+                ],
+            },
+        })
+        run1 = json.loads((folder1 / 'run.json').read_text())
+        run1['openingMedia'] = {'page': {'title': 'Sample X Video'}}
+        (folder1 / 'run.json').write_text(json.dumps(run1))
+        output.run(cases[1], phase_files={
+            'opening': {
+                'batches': [],
+                'sentences': [
+                    {'cue': 1, 'at': 10.0, 'lag': 0.1, 'provider': 'openai', 'text': 'Hello world',
+                     'source': 'Hello world, full caption text.', 'translation': '你好世界，完整字幕文本。'},
+                    {'cue': 2, 'at': 14.0, 'lag': 0.1, 'provider': 'openai', 'text': 'Hello world',
+                     'source': 'Hello world, full caption text.', 'translation': '哈喽世界，不同译法。'},
+                ],
+            },
+            'landing': {'batches': [], 'sentences': []},
+            'playing': {'batches': [], 'sentences': []},
+        })
+        report.write(self.root)
+        saved = json.loads((self.root / report.SAMPLES_FILE).read_text())
+        group = saved['builds']['current']['X']
+        self.assertEqual(group['totalDisplayed'], 4)
+        self.assertEqual(group['uniqueSamples'], 3)
+        self.assertEqual(group['cases'][0]['title'], 'Sample X Video')
+        self.assertEqual(
+            [(item['source'], item['translation'], item.get('provider'))
+             for entry in group['cases'] for item in entry['samples']],
+            [
+                ('Hello world, full caption text.', '你好世界，完整字幕文本。', 'openai'),
+                ('Boundary line continued.', '边界字幕继续。', 'openai'),
+                ('Hello world, full caption text.', '哈喽世界，不同译法。', 'openai'),
+            ],
+        )
+
+    def test_record_quality_updates_table_and_preserves_other_builds(self):
+        cases = [
+            case('y1', 'https://www.youtube.com/watch?v=a', 1),
+            case('x1', 'https://x.com/a/status/1', 1),
+        ]
+        output = Output(self.root, cases, builds=('base', 'next'))
+        for build in ('base', 'next'):
+            for item in cases:
+                output.run(item, build=build, phase_files={
+                    'opening': {
+                        'batches': [{'id': 1, 'queued': 10, 'sent': True, 'result': 'ok', 'roundTrip': 1.0}],
+                        'sentences': [
+                            {'cue': 1, 'at': 10.0, 'lag': 0.0, 'provider': 'openai', 'text': 'Hi',
+                             'source': 'Hi there.', 'translation': '你好。'},
+                        ],
+                    },
+                    'landing': {'batches': [], 'sentences': []},
+                    'playing': {'batches': [{'id': 2, 'queued': 20, 'sent': True, 'result': 'ok', 'roundTrip': 1.0}], 'sentences': []},
+                })
+        with self.assertRaisesRegex(ValueError, '--build'):
+            report.record_quality(self.root, {'YouTube': 8.5})
+        report.record_quality(self.root, {'YouTube': 8.5}, build='base', notes={'YouTube': '整体准确'})
+        table = report.record_quality(self.root, {'X': 9}, build='next', notes={'X': '语义完整'})
+        header, base_yt, base_x, next_yt, next_x = self.rows(table)
+        self.assertTrue(header.endswith('| 翻译准确性 | 备注 |'))
+        self.assertTrue(base_yt.endswith('| 8.5/10 (1) | - |'), base_yt)
+        self.assertTrue(base_x.endswith('| - | - |'), base_x)
+        self.assertTrue(next_yt.endswith('| - | - |'), next_yt)
+        self.assertTrue(next_x.endswith('| 9.0/10 (1) | - |'), next_x)
+        self.assertIn('- base YouTube 翻译准确性: 整体准确', table)
+        self.assertIn('- next X 翻译准确性: 语义完整', table)
+        self.assertEqual((self.root / 'report.md').read_text(), table + '\n')
+
+    def test_invalid_quality_scores_and_empty_runs_stay_unavailable(self):
+        cases = [
+            case('y1', 'https://www.youtube.com/watch?v=a', 1),
+            case('x1', 'https://x.com/a/status/1', 1),
+        ]
+        output = Output(self.root, cases)
+        output.run(cases[0], trips=[1.0])
+        for bad in (0, 10.5, True, float('nan')):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                report.record_quality(self.root, {'YouTube': bad})
+        with self.assertRaises(ValueError):
+            report.record_quality(self.root, {'Unknown': 8})
+        with self.assertRaises(ValueError):
+            report.record_quality(self.root, {'YouTube': 8}, notes={'X': 'orphan'})
+        (self.root / report.QUALITY_FILE).write_text(json.dumps({
+            'builds': {
+                'current': {
+                    'YouTube': {'score': 12},
+                    'X': {'score': 8},
+                },
+            },
+        }))
+        text = report.report(self.root)
+        _, yt_row, x_row = self.rows(text)
+        self.assertTrue(yt_row.endswith('| - | - |'), yt_row)
+        self.assertTrue(x_row.endswith('| - | 未运行 |'), x_row)
+        self.assertIn('invalid score (expected 1-10)', text)
+        (self.root / report.QUALITY_FILE).write_text('{bad json')
+        malformed = report.report(self.root)
+        self.assertIn(f'{report.QUALITY_FILE} invalid:', malformed)
+
+    def test_cli_exports_samples_and_records_scores(self):
+        cases = [case('y1', 'https://www.youtube.com/watch?v=a', 1)]
+        Output(self.root, cases).run(cases[0], phase_files={
+            'opening': {
+                'batches': [{'id': 1, 'queued': 10, 'sent': True, 'result': 'ok', 'roundTrip': 1.0}],
+                'sentences': [
+                    {'cue': 1, 'at': 10.0, 'lag': 0.0, 'provider': 'openai', 'text': 'Hello',
+                     'source': 'Hello world.', 'translation': '你好世界。'},
+                ],
+            },
+            'landing': {'batches': [], 'sentences': []},
+            'playing': {'batches': [{'id': 2, 'queued': 20, 'sent': True, 'result': 'ok', 'roundTrip': 1.0}], 'sentences': []},
+        })
+        samples = subprocess.run([sys.executable, report.__file__, str(self.root), '--samples'],
+                                 capture_output=True, text=True, check=True)
+        parsed = json.loads(samples.stdout)
+        self.assertEqual(parsed['builds']['current']['YouTube']['uniqueSamples'], 1)
+        scored = subprocess.run(
+            [sys.executable, report.__file__, str(self.root), '--score', 'YouTube=8.5',
+             '--note', 'YouTube=整体准确'],
+            capture_output=True, text=True, check=True,
+        )
+        self.assertIn('| 8.5/10 (1) | - |', scored.stdout)
+        self.assertIn('- YouTube 翻译准确性: 整体准确', scored.stdout)
+        bad = subprocess.run(
+            [sys.executable, report.__file__, str(self.root), '--score', 'YouTube=11'],
+            capture_output=True, text=True,
+        )
+        self.assertEqual(bad.returncode, 2)
+        self.assertIn('between 1 and 10', bad.stderr)
 
 
 if __name__ == '__main__':
