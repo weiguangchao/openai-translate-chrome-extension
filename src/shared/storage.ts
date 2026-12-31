@@ -6,7 +6,6 @@ import { failureText } from "./provider-error";
 import {
   DEFAULT_SETTINGS,
   applySettingsPatch,
-  MICROSOFT_ORIGIN,
   normalizeSettings,
   STORAGE_KEY,
   validateBaseUrl,
@@ -158,15 +157,6 @@ export const allowApiHost = async (settings: Settings): Promise<void> => {
       providerOrigin(settings) || validateBaseUrl(settings.baseUrl).origin
     ),
   ];
-  if (
-    settings.provider === "openai" &&
-    settings.providerConsent.split(",").includes(MICROSOFT_ORIGIN)
-  ) {
-    const microsoft = hostPermission(MICROSOFT_ORIGIN);
-    if (!origins.includes(microsoft)) {
-      origins.push(microsoft);
-    }
-  }
   if (!isExtension) {
     return;
   }

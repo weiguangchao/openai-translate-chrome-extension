@@ -107,9 +107,6 @@ const enabledState = () =>
     .querySelector('[aria-label="Enable subtitles"]')
     ?.getAttribute("aria-checked");
 
-const temporaryConsent = () =>
-  document.querySelectorAll<HTMLInputElement>(".consent-check input")[1];
-
 const providerConsent = () =>
   required(
     document.querySelector<HTMLInputElement>(".consent-check input"),
@@ -324,7 +321,7 @@ describe("settings alerts", () => {
     expect(text("h1")).toBe("Translation service");
     await act(async () => {
       await Promise.resolve();
-      temporaryConsent().click();
+      providerConsent().click();
     });
     await navigate("General");
     await click('[aria-label="Enable subtitles"]');
@@ -335,8 +332,8 @@ describe("settings alerts", () => {
     });
     expect({
       section: text("h1"),
-      temporary: temporaryConsent().checked,
-    }).toStrictEqual({ section: "Translation service", temporary: true });
+      consented: providerConsent().checked,
+    }).toStrictEqual({ section: "Translation service", consented: true });
     await click(".discard-button");
     await navigate("General");
     expect(enabledState()).toBe("true");
@@ -529,20 +526,6 @@ describe("settings alerts", () => {
       layer: null,
     });
     expect(apiAction).not.toHaveBeenCalled();
-  });
-
-  it("keeps Microsoft consent when the OpenAI caption consent changes", async () => {
-    stored.providerConsent =
-      "https://api.openai.com,https://edge.microsoft.com";
-    await render("service");
-    await click(".consent-check input");
-    await click(".save-button");
-    expect(stored.providerConsent).toBe("https://edge.microsoft.com");
-    await click(".consent-check input");
-    await click(".save-button");
-    expect(new Set(stored.providerConsent.split(","))).toStrictEqual(
-      new Set(["https://edge.microsoft.com", "https://api.openai.com"])
-    );
   });
 
   it("keeps a failed settings load visible and retries without presenting unsaved defaults", async () => {

@@ -6,7 +6,7 @@ export interface TranslatedCaption {
 }
 
 export const readProviderKind = (value: unknown): ProviderKind | null =>
-  value === "openai" || value === "microsoft" ? value : null;
+  value === "openai" ? value : null;
 
 export const readStoredTranslation = (value: unknown): string | null => {
   if (typeof value !== "string") {

@@ -30,7 +30,6 @@ import {
   DEFAULT_SETTINGS,
   applySettingsPatch,
   hasProviderConsent,
-  MICROSOFT_ORIGIN,
   isProviderConfigured,
   providerOrigin,
   settingsPatch,
@@ -480,7 +479,6 @@ const ServicePage = ({
   origin,
   provider,
   consented,
-  microsoftConsented,
   testKind,
   testText,
   update,
@@ -498,7 +496,6 @@ const ServicePage = ({
   origin: string;
   provider: string;
   consented: boolean;
-  microsoftConsented: boolean;
   testKind: "untested" | "testing" | "passed" | "failed";
   testText: Record<"untested" | "testing" | "passed" | "failed", string>;
   update: UpdateSetting;
@@ -715,28 +712,6 @@ const ServicePage = ({
           `I agree to send subtitle text and the video title to ${provider} for translation`,
           `我同意將字幕原文與影片標題傳送到 ${provider} 翻譯`,
           `字幕の原文と動画タイトルを翻訳のため ${provider} に送信することに同意します`
-        )}
-      </label>
-      <label className="consent-check">
-        <input
-          type="checkbox"
-          checked={microsoftConsented}
-          onChange={(event) => {
-            update(
-              "providerConsent",
-              toggleConsentOrigin(
-                settings.providerConsent,
-                MICROSOFT_ORIGIN,
-                event.target.checked
-              )
-            );
-          }}
-        />
-        {t(
-          "我同意将字幕原文也发送到 Microsoft，以便更快显示译文",
-          "I agree to also send subtitle text to Microsoft so translations can appear sooner",
-          "我同意將字幕原文也傳送到 Microsoft，以便更快顯示譯文",
-          "翻訳を早く表示するため、字幕の原文を Microsoft にも送信することに同意します"
         )}
       </label>
     </div>
@@ -1053,10 +1028,10 @@ const AboutPage = () => (
       </li>
       <li>
         {t(
-          "Subline 没有自己的服务器。字幕直接发送给所选翻译服务；如另行同意，也可能发送给 Microsoft。OpenAI 接口还会接收视频标题作为翻译参考。设置保存在本机，API Key 加密保存。",
-          "Subline has no servers of its own. Subtitles go directly to your chosen service, and may also go to Microsoft if you opt in separately. OpenAI-compatible services also receive the video title as context. Settings stay on your device, and your API Key is encrypted.",
-          "Subline 沒有自己的伺服器。字幕會直接傳送給所選的翻譯服務；如另行同意，也可能傳送給 Microsoft。OpenAI API 還會接收影片標題作為翻譯參考。設定儲存在本機，API Key 加密儲存。",
-          "Subline は独自のサーバーを持ちません。字幕は選択した翻訳サービスに直接送信され、別途同意した場合は Microsoft にも送信されることがあります。OpenAI 互換 API には翻訳の参考として動画タイトルも送信されます。設定はこのデバイスに保存され、API Key は暗号化されます。"
+          "Subline 没有自己的服务器。字幕原文和视频标题直接发送给你配置的 OpenAI 兼容服务。设置保存在本机，API Key 加密保存。",
+          "Subline has no servers of its own. Subtitles and the video title go directly to your OpenAI-compatible service. Settings stay on your device, and your API Key is encrypted.",
+          "Subline 沒有自己的伺服器。字幕原文與影片標題會直接傳送給你設定的 OpenAI 兼容服務。設定儲存在本機，API Key 加密儲存。",
+          "Subline は独自のサーバーを持ちません。字幕の原文と動画タイトルは設定した OpenAI 互換サービスに直接送信されます。設定はこのデバイスに保存され、API Key は暗号化されます。"
         )}
       </li>
     </ul>
@@ -1184,9 +1159,6 @@ export const App = () => {
   const origin = providerOrigin(settings);
   const provider = providerHostLabel(origin);
   const consented = hasProviderConsent(settings);
-  const microsoftConsented = settings.providerConsent
-    .split(",")
-    .includes(MICROSOFT_ORIGIN);
 
   const language = uiLanguage();
   useEffect(() => {
@@ -1540,7 +1512,6 @@ export const App = () => {
                     origin={origin}
                     provider={provider}
                     consented={consented}
-                    microsoftConsented={microsoftConsented}
                     testKind={testKind}
                     testText={testText}
                     update={update}

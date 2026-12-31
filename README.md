@@ -10,7 +10,7 @@ Subline is a Chrome extension that shows the source subtitles and their translat
 
 - Translates video subtitles on YouTube and X.
 - Detects the language of the current subtitle track. English, Simplified Chinese, Traditional Chinese, Japanese, and Korean are supported, and each can also be the translation language.
-- Translates upcoming subtitles ahead of playback and caches the selected service's translations for replay. Translations are kept in the browser's session cache. With OpenAI selected, the Microsoft translations shown first are kept only for the current prefetch window.
+- Translates upcoming subtitles ahead of playback and caches translations in the browser's session cache for replay.
 - Shows both languages or the translation only, with adjustable font size, color, line spacing, and translation background opacity.
 - Supports a custom OpenAI-compatible API address and model. Settings are stored on your device, and the API key is stored encrypted.
 

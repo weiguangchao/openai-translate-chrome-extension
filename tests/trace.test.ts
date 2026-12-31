@@ -207,9 +207,7 @@ describe("trace reporting", () => {
     });
     expect(
       readTraceRequest({ ...message, provider: "microsoft" })
-    ).toMatchObject({
-      provider: "microsoft",
-    });
+    ).not.toHaveProperty("provider");
     expect(
       readTraceRequest({ ...message, provider: "unknown" })
     ).not.toHaveProperty("provider");

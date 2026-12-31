@@ -6,15 +6,12 @@ import { sessionStorage } from "./fixtures/extension-storage";
 
 const flush = async () => await vi.advanceTimersByTimeAsync(0);
 const prefix = "subline.translation.v3:";
-const preview = "subline.translation.preview:";
-const previewKeys = "subline.translation.preview.keys";
 const order = "subline.translation.order:";
-const entry = (
-  key: string,
-  translation = key,
-  provider: "microsoft" | "openai" = "microsoft",
-  temporary = false
-) => ({ key, translation, provider, temporary });
+const entry = (key: string, translation = key) => ({
+  key,
+  translation,
+  provider: "openai" as const,
+});
 
 describe(TranslationStore, () => {
   beforeEach(() => vi.useFakeTimers());
@@ -24,7 +21,7 @@ describe(TranslationStore, () => {
   });
 
   it("writes eight arrived translations together and publishes them only after storage finishes", async () => {
-    const session = sessionStorage(new Map([[`${order}microsoft`, []]]));
+    const session = sessionStorage(new Map([[`${order}openai`, []]]));
     vi.stubGlobal("chrome", { storage: { session } });
     const write = required(
       session.set.getMockImplementation(),
@@ -46,7 +43,7 @@ describe(TranslationStore, () => {
       completed += 1;
     });
     let readCompleted = false;
-    const read = store.get([{ key: "7" }]).then((values) => {
+    const read = store.get(["7"]).then((values) => {
       readCompleted = true;
       return values;
     });
@@ -70,17 +67,17 @@ describe(TranslationStore, () => {
       read: await read,
       completed,
     }).toStrictEqual({
-      read: [{ translation: "7", primary: false }],
+      read: ["7"],
       completed: 8,
     });
     await store.save(entry("single"));
     expect(session.set).toHaveBeenCalledTimes(2);
-    await expect(
-      new TranslationStore().get([{ key: "single" }])
-    ).resolves.toStrictEqual([{ translation: "single", primary: false }]);
+    await expect(new TranslationStore().get(["single"])).resolves.toStrictEqual(
+      ["single"]
+    );
   });
 
-  it("keeps the last value and each provider capacity without resurrecting evicted batch members", async () => {
+  it("keeps the last value and capacity without resurrecting evicted batch members", async () => {
     const session = sessionStorage();
     vi.stubGlobal("chrome", { storage: { session } });
     const store = new TranslationStore(2);
@@ -89,35 +86,14 @@ describe(TranslationStore, () => {
       store.save(entry("b")),
       store.save(entry("c")),
       store.save(entry("b", "latest")),
-      store.save(entry("o", "openai", "openai")),
     ]);
-    await expect(
-      store.get(["a", "b", "c", "o"].map((key) => ({ key })))
-    ).resolves.toStrictEqual([
+    await expect(store.get(["a", "b", "c"])).resolves.toStrictEqual([
       null,
-      { translation: "latest", primary: false },
-      { translation: "c", primary: false },
-      { translation: "openai", primary: false },
+      "latest",
+      "c",
     ]);
-    expect(session.stored.get(`${order}microsoft`)).toStrictEqual(["c", "b"]);
-    expect(session.stored.get(`${order}openai`)).toStrictEqual(["o"]);
+    expect(session.stored.get(`${order}openai`)).toStrictEqual(["c", "b"]);
     expect(session.stored.has(`${prefix}a`)).toBeFalsy();
-  });
-
-  it("does not move a preview save across a window cleanup", async () => {
-    const session = sessionStorage();
-    vi.stubGlobal("chrome", { storage: { session } });
-    const store = new TranslationStore();
-    await Promise.all([
-      store.save(entry("old", "old", "microsoft", true)),
-      store.retainPreview(new Set()),
-      store.save(entry("new", "new", "microsoft", true)),
-      store.save(entry("permanent")),
-    ]);
-    expect(session.stored.has(`${preview}old`)).toBeFalsy();
-    expect(session.stored.get(`${preview}new`)).toBe("new");
-    expect(session.stored.get(previewKeys)).toStrictEqual(["new"]);
-    expect(session.stored.get(`${prefix}permanent`)).toBe("permanent");
   });
 
   it("keeps saving and reading after a grouped write fails", async () => {
@@ -127,28 +103,6 @@ describe(TranslationStore, () => {
     const store = new TranslationStore();
     await Promise.all([store.save(entry("a")), store.save(entry("b"))]);
     await store.save(entry("c"));
-    await expect(store.get([{ key: "c" }])).resolves.toStrictEqual([
-      { translation: "c", primary: false },
-    ]);
-  });
-
-  it("distinguishes primary OpenAI cache hits from stored or preview fallback hits", async () => {
-    const session = sessionStorage();
-    vi.stubGlobal("chrome", { storage: { session } });
-    const store = new TranslationStore();
-    await Promise.all([
-      store.save(entry("openai-a", "OpenAI A", "openai", false)),
-      store.save(entry("ms-a", "MS A", "microsoft", true)),
-      store.save(entry("ms-b", "MS B", "microsoft", true)),
-    ]);
-    await expect(
-      store.get([
-        { key: "ms-a", primary: "openai-a" },
-        { key: "ms-b", primary: "openai-b" },
-      ])
-    ).resolves.toStrictEqual([
-      { translation: "OpenAI A", primary: true },
-      { translation: "MS B", primary: false },
-    ]);
+    await expect(store.get(["c"])).resolves.toStrictEqual(["c"]);
   });
 });

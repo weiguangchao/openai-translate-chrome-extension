@@ -5,7 +5,6 @@ import type { PageStatus } from "../shared/messages";
 import type { PlaybackCue } from "../shared/playback-plan";
 import { failureOf } from "../shared/provider-error";
 import type { TranslateFailure } from "../shared/provider-error";
-import { RECOVERY_PORT, recoveryEvent } from "../shared/recovery";
 import type { ProviderKind } from "../shared/settings";
 import type { ViewState } from "../shared/trace";
 import { loadingDelayMs, planRefreshSeconds } from "../shared/tuning";
@@ -35,9 +34,6 @@ interface Caption {
   playedMs: number;
   sampledAt: number;
   wasPlaying: boolean;
-  recoveryTried: boolean;
-  supplement: { port: chrome.runtime.Port; sent: boolean } | null;
-  failure: TranslateFailure | null;
 }
 
 const VIEW_STATES: Record<TranslationLine["kind"], ViewState> = {
@@ -94,8 +90,6 @@ export class CaptionTranslator {
   private preparedKey = "";
   private active = false;
   private paused = false;
-  private hasPlayed = false;
-  private resumed: Caption | null = null;
   private playback: {
     desired: boolean;
     confirmed: boolean | undefined;
@@ -111,31 +105,19 @@ export class CaptionTranslator {
   private readonly changed: () => void;
   private readonly translationOnly: () => boolean;
   private readonly targetLanguage: () => string;
-  private readonly recoverySettings: () => {
-    provider: string;
-    translationRevision: string;
-  };
 
   constructor(
     connection: ExtensionConnection,
     overlay: SubtitleOverlay,
     changed: () => void,
     translationOnly: () => boolean,
-    targetLanguage: () => string,
-    recoverySettings: () => {
-      provider: string;
-      translationRevision: string;
-    } = () => ({
-      provider: "microsoft",
-      translationRevision: "",
-    })
+    targetLanguage: () => string
   ) {
     this.connection = connection;
     this.overlay = overlay;
     this.changed = changed;
     this.translationOnly = translationOnly;
     this.targetLanguage = targetLanguage;
-    this.recoverySettings = recoverySettings;
   }
 
   get state(): ViewState {
@@ -180,7 +162,6 @@ export class CaptionTranslator {
   }
 
   cancel(): void {
-    this.closeSupplement();
     const { caption } = this;
     if (!caption) {
       return;
@@ -196,14 +177,11 @@ export class CaptionTranslator {
   }
 
   clear(): void {
-    this.closeSupplement();
     this.caption = null;
-    this.resumed = null;
     this.render();
   }
 
   reset(): void {
-    this.closeSupplement();
     this.caption = null;
     this.playback = { desired: false, confirmed: false, sending: false };
     this.windowKey = "";
@@ -211,8 +189,6 @@ export class CaptionTranslator {
     this.preparedKey = "";
     this.active = false;
     this.paused = false;
-    this.hasPlayed = false;
-    this.resumed = null;
   }
 
   show(frame: CaptionFrame): void {
@@ -222,7 +198,6 @@ export class CaptionTranslator {
       frame.pageTitle,
     ]);
     if (identity !== this.caption?.identity) {
-      this.closeSupplement();
       this.caption = {
         text: frame.text,
         identity,
@@ -234,15 +209,8 @@ export class CaptionTranslator {
         playedMs: 0,
         sampledAt: Date.now(),
         wasPlaying: !frame.cacheOnly,
-        recoveryTried: false,
-        supplement: null,
-        failure: null,
       };
     }
-    if (this.resumed === this.caption && !frame.cacheOnly) {
-      this.openSupplement(this.caption, frame);
-    }
-    this.resumed = null;
     this.update(this.caption, frame);
     this.render();
   }
@@ -260,9 +228,6 @@ export class CaptionTranslator {
       playedMs: 0,
       sampledAt: Date.now(),
       wasPlaying: !this.paused,
-      recoveryTried: true,
-      supplement: null,
-      failure: null,
     };
     this.render();
   }
@@ -280,20 +245,7 @@ export class CaptionTranslator {
       caption.sampledAt = now;
       caption.wasPlaying = !paused;
     }
-    if (this.hasPlayed && this.paused && !paused) {
-      this.resumed = caption;
-    }
-    this.hasPlayed ||= !paused;
-    const changed = this.paused !== paused;
     this.paused = paused;
-    if (changed && caption?.supplement) {
-      try {
-        const { port } = caption.supplement;
-        port.postMessage({ type: "state", paused });
-      } catch {
-        this.closeSupplement();
-      }
-    }
     if (paused && !this.active) {
       return;
     }
@@ -416,8 +368,6 @@ export class CaptionTranslator {
   }
 
   release(): void {
-    this.closeSupplement();
-    this.resumed = null;
     if (!this.active) {
       return;
     }
@@ -452,12 +402,6 @@ export class CaptionTranslator {
       return;
     }
     const pending = caption.request !== null;
-    if (caption.failure) {
-      if (!frame.cacheOnly && caption.playedMs >= loadingDelayMs) {
-        caption.line = { kind: "loading" };
-      }
-      return;
-    }
     if (frame.cacheOnly && (caption.checked || pending)) {
       return;
     }
@@ -532,7 +476,6 @@ export class CaptionTranslator {
       } else {
         caption.line = { kind: "ready", translation: translated.translation };
         caption.provider = translated.provider;
-        this.closeSupplement();
       }
     } catch (error: unknown) {
       if (!current()) {
@@ -563,95 +506,6 @@ export class CaptionTranslator {
     ) {
       return;
     }
-    caption.failure = failure;
-    if (caption.supplement?.sent === true) {
-      return;
-    }
-    this.closeSupplement();
     caption.line = failedLine(failure);
-  }
-
-  private closeSupplement(): void {
-    const { caption } = this;
-    const supplement = caption?.supplement;
-    if (!caption || !supplement) {
-      return;
-    }
-    caption.supplement = null;
-    try {
-      supplement.port.disconnect();
-    } catch {
-      // Ignore already-disconnected ports.
-    }
-    if (
-      caption.failure &&
-      (caption.line.kind === "none" || caption.line.kind === "loading")
-    ) {
-      caption.line = failedLine(caption.failure);
-    }
-  }
-
-  private openSupplement(caption: Caption, frame: CaptionFrame): void {
-    const settings = this.recoverySettings();
-    if (
-      caption.recoveryTried ||
-      settings.provider !== "openai" ||
-      (caption.line.kind !== "none" && caption.line.kind !== "loading")
-    ) {
-      return;
-    }
-    caption.recoveryTried = true;
-    try {
-      const port = this.connection.connect(
-        RECOVERY_PORT +
-          JSON.stringify({
-            type: "translate",
-            text: caption.text,
-            captionLanguage: frame.captionLanguage,
-            pageTitle: frame.pageTitle,
-            revision: settings.translationRevision,
-            paused: frame.cacheOnly,
-          })
-      );
-      const supplement = { port, sent: false };
-      caption.supplement = supplement;
-      port.onDisconnect.addListener(() => {
-        if (this.caption !== caption || caption.supplement !== supplement) {
-          return;
-        }
-        this.closeSupplement();
-        this.changed();
-      });
-      port.onMessage.addListener((value: unknown) => {
-        if (this.caption !== caption || caption.supplement !== supplement) {
-          return;
-        }
-        const event = recoveryEvent(value);
-        if (!event) {
-          return;
-        }
-        if (event.type === "sync") {
-          try {
-            port.postMessage({ type: "sync-state", paused: this.paused });
-          } catch {
-            this.closeSupplement();
-          }
-        } else if (event.type === "sent") {
-          supplement.sent = true;
-        } else {
-          if (
-            event.type === "translation" &&
-            (caption.line.kind === "none" || caption.line.kind === "loading")
-          ) {
-            caption.line = { kind: "ready", translation: event.translation };
-            caption.provider = event.provider;
-          }
-          this.closeSupplement();
-        }
-        this.changed();
-      });
-    } catch {
-      // Ignore supplement connection failures.
-    }
   }
 }

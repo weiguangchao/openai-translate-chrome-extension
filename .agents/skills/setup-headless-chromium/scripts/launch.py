@@ -38,7 +38,6 @@ def endpoint(process, port):
     raise RuntimeError("No Chromium endpoint; inspect chromium.log.")
 
 
-MICROSOFT_ORIGIN = "https://edge.microsoft.com"
 OPENAI_FIELDS = ("OPENAI_BASE_URL", "OPENAI_MODEL", "OPENAI_API_KEY")
 
 
@@ -56,8 +55,8 @@ def read_env(path):
 
 
 def provider_setup(args, parser):
-    if args.provider != "openai" and (args.provider_env or args.microsoft_fallback):
-        parser.error("--provider-env and --microsoft-fallback need --provider openai")
+    if args.provider != "openai" and args.provider_env:
+        parser.error("--provider-env needs --provider openai")
     if args.provider != "openai":
         return None
     if not args.provider_env:
@@ -72,8 +71,7 @@ def provider_setup(args, parser):
     origin = host_permission(values["OPENAI_BASE_URL"])
     if not origin:
         parser.error("OPENAI_BASE_URL needs https, or http to localhost or 127.0.0.1")
-    origins = [origin] + ([host_permission(MICROSOFT_ORIGIN)] if args.microsoft_fallback else [])
-    return {"kind": "openai", "origins": origins,
+    return {"kind": "openai", "origins": [origin],
             "fields": {name: values[name] for name in OPENAI_FIELDS}}
 
 
@@ -290,8 +288,6 @@ def main():
                         help="Save this Provider in the settings page and pass its connection test")
     parser.add_argument("--provider-env", type=Path,
                         help="Private file with OPENAI_BASE_URL, OPENAI_MODEL and OPENAI_API_KEY")
-    parser.add_argument("--microsoft-fallback", action="store_true",
-                        help="Also consent to Microsoft temporary translations")
     parser.add_argument("--background", action="store_true",
                         help="Return once the browser is ready; the launcher keeps running")
     args = parser.parse_args()

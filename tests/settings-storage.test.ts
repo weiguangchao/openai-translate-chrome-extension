@@ -132,8 +132,8 @@ describe("settings storage", () => {
   });
 
   it("moves settings saved with Microsoft selected to the OpenAI-compatible service", async () => {
-    const { loadSettings, saveSettings } = await openStorage();
-    await saveSettings({
+    const { stored, loadSettings } = await openStorage();
+    stored.set(STORAGE_KEY, {
       ...saved,
       provider: "microsoft",
       providerConsent: "https://edge.microsoft.com",
@@ -148,7 +148,7 @@ describe("settings storage", () => {
     expect(publicSettings(loaded).configured).toBeFalsy();
   });
 
-  it("requests Microsoft host access when OpenAI uses it as a temporary translator", async () => {
+  it("requests only the OpenAI API host permission", async () => {
     const { allowApiHost } = await openStorage();
     const request = vi
       .fn<(permissions: chrome.permissions.Permissions) => Promise<boolean>>()
@@ -161,18 +161,6 @@ describe("settings storage", () => {
       apiKey: "key",
       model: "model",
       providerConsent: "https://api.example.com,https://edge.microsoft.com",
-    });
-    expect(request).toHaveBeenCalledExactlyOnceWith({
-      origins: ["https://api.example.com/*", "https://edge.microsoft.com/*"],
-    });
-    request.mockClear();
-    await allowApiHost({
-      ...DEFAULT_SETTINGS,
-      provider: "openai",
-      baseUrl: "https://api.example.com/v1",
-      apiKey: "key",
-      model: "model",
-      providerConsent: "https://api.example.com",
     });
     expect(request).toHaveBeenCalledExactlyOnceWith({
       origins: ["https://api.example.com/*"],

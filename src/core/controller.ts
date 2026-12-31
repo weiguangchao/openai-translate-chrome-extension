@@ -125,8 +125,7 @@ export class CaptionController {
         this.tick();
       },
       () => this.settings.translationOnly,
-      () => this.settings.targetLanguage,
-      () => this.settings
+      () => this.settings.targetLanguage
     );
     this.trace = new TraceReporter(
       (message) => {

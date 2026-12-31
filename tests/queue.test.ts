@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { TranslationStore } from "../src/extension/translation-store";
 import { planPlayback } from "../src/shared/playback-plan";
 import { DEFAULT_SETTINGS } from "../src/shared/settings";
 import type { CaptionTranslationSettings } from "../src/shared/settings";
@@ -1254,70 +1253,6 @@ describe("translation queue", () => {
     reply(0);
     await expect(current).resolves.toStrictEqual(["Current 译文"]);
     expect(batches()).toStrictEqual([["Current"]]);
-  });
-
-  it("applies the session cache limit separately to each provider", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn<FetchMock>(async (url, init) => {
-        await Promise.resolve();
-        return url.startsWith("https://edge.microsoft.com")
-          ? Response.json([
-              { translations: [{ text: "微软译文", to: "zh-Hans" }] },
-            ])
-          : providerReply(requestedTexts(init), (text) => `${text} 译文`);
-      })
-    );
-    const microsoft: CaptionTranslationSettings = {
-      ...settings,
-      provider: "microsoft",
-    };
-    const queue = new TranslationQueue(new TranslationStore(1));
-    const first = await queue.request("tab", settings, "First");
-    const msResult = await queue.request("tab", microsoft, "Microsoft");
-    const second = await queue.request("tab", settings, "Second");
-    expect([first, msResult, second]).toStrictEqual([
-      "First 译文",
-      "微软译文",
-      "Second 译文",
-    ]);
-    await expect(
-      Promise.all([
-        queue.lookup(settings, "First"),
-        queue.lookup(microsoft, "Microsoft"),
-        queue.lookup(settings, "Second"),
-      ])
-    ).resolves.toStrictEqual([null, "微软译文", "Second 译文"]);
-  });
-
-  it("removes temporary session translations when their window leaves and fetches them again", async () => {
-    const fetch = vi.fn<FetchMock>(async () => {
-      await Promise.resolve();
-      return Response.json([
-        { translations: [{ text: "临时译文", to: "zh-Hans" }] },
-      ]);
-    });
-    vi.stubGlobal("fetch", fetch);
-    const session = sessionStorage();
-    vi.stubGlobal("chrome", { storage: { session } });
-    const microsoft: CaptionTranslationSettings = {
-      ...settings,
-      provider: "microsoft",
-    };
-    const queue = new TranslationQueue();
-    await expect(
-      queue.prefetch("tab", microsoft, packedCues(["First"]), 0, 1, {
-        fallback: settings,
-      })
-    ).resolves.toStrictEqual(["临时译文"]);
-    expect([...session.stored.values()]).toContain("临时译文");
-    queue.hold("tab", 20);
-    await flush();
-    expect([...session.stored.values()]).not.toContain("临时译文");
-    await expect(
-      queue.request("tab", microsoft, "First", { fallback: settings })
-    ).resolves.toBe("临时译文");
-    expect(fetch).toHaveBeenCalledTimes(2);
   });
 
   it("uses a translation completed by another consumer while a session lookup was pending", async () => {
