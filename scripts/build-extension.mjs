@@ -24,7 +24,7 @@ const TARGETS = {
   },
   preview: {
     name: `Subline Preview · ${buildDate}`,
-    outDir: "dist/local",
+    outDir: "dist/preview",
     useAlphaAssets: true,
   },
   store: {
