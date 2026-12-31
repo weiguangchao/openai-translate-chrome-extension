@@ -344,7 +344,6 @@ export class CaptionTranslator {
         text,
         captionLanguage,
         pageTitle,
-        landing: true,
       })
       .catch(() => {
         // Ignore transient landing request errors.

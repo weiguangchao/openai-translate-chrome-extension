@@ -2,7 +2,7 @@
 
 English version: [Subline privacy policy](#subline-privacy-policy)
 
-本政策自 2026 年 11 月 6 日起生效。
+本政策自 2026 年 12 月 31 日起生效。
 
 Subline 是一个 Chrome 扩展，在 YouTube 和 X 的视频上显示双语字幕。它通过你自己配置的 OpenAI 兼容 API 翻译字幕。Subline 没有开发者服务器，开发者收不到你的字幕、API Key、设置或用量统计。本政策说明扩展处理哪些数据、发给谁、保存多久，以及怎样删除。
 
@@ -18,7 +18,7 @@ Subline 是一个 Chrome 扩展，在 YouTube 和 X 的视频上显示双语字�
 
 ### API 设置
 
-所选 Provider 以及你填写的 Base URL、API Key 和 Model ID 保存在本机 Chrome 的扩展存储 chrome.storage.local 中，不会同步到其他设备。扩展先用 AES-GCM 加密 API Key，再写入存储，Base URL 和 Model ID 不加密。加密密钥由扩展在本机生成，以不可导出的形式保存在扩展自己的 IndexedDB 中，任何脚本都读不出密钥本身。你同意发送字幕的 API 地址也保存在 chrome.storage.local 中，只记录协议、域名和端口。视频网站的页面读不到 API Key，扩展在视频页面里运行的脚本也读不到。扩展只在三种请求里把 API Key 发给你填写的 API 地址，分别是翻译字幕、获取模型列表和测试连接。测试连接发送一句固定的英文例句，不发送字幕。
+你填写的 Base URL、API Key 和 Model ID 保存在本机 Chrome 的扩展存储 chrome.storage.local 中，不会同步到其他设备。扩展先用 AES-GCM 加密 API Key，再写入存储，Base URL 和 Model ID 不加密。加密密钥由扩展在本机生成，以不可导出的形式保存在扩展自己的 IndexedDB 中，任何脚本都读不出密钥本身。你同意发送字幕的 API 地址也保存在 chrome.storage.local 中，只记录协议、域名和端口。视频网站的页面读不到 API Key，扩展在视频页面里运行的脚本也读不到。扩展只在三种请求里把 API Key 发给你填写的 API 地址，分别是翻译字幕、获取模型列表和测试连接。测试连接发送一句固定的英文例句，不发送字幕。
 
 ### 模型列表
 
@@ -59,7 +59,7 @@ Subline 不使用统计分析、广告、错误上报或远程代码。Subline �
 
 - `storage` 用来保存上面列出的设置和缓存。
 - YouTube 和 X 的网站访问权限用来读取字幕，并在播放器上显示双语字幕。
-- 可选的网站访问权限用来连接你的 API，只覆盖 HTTPS 网站和本机的 localhost、127.0.0.1。保存设置时，扩展只请求所选翻译服务所在主机的权限。
+- 可选的网站访问权限用来连接你的 API，只覆盖 HTTPS 网站和本机的 localhost、127.0.0.1。保存设置时，扩展只请求所配置翻译服务所在主机的权限。
 
 ## Limited Use
 
@@ -77,7 +77,7 @@ Subline 对所处理信息的使用遵守 [Chrome Web Store User Data Policy](ht
 
 # Subline privacy policy
 
-This policy takes effect on November 6, 2026.
+This policy takes effect on December 31, 2026.
 
 Subline is a Chrome extension that shows bilingual subtitles on YouTube and X videos. It translates subtitles through your OpenAI-compatible API. Subline has no developer server, so the developer never receives your subtitles, API key, settings or usage counts. This policy lists the data the extension handles, who receives it, how long the extension keeps it and how to delete it.
 
@@ -93,7 +93,7 @@ The extension caches subtitle text, translations and page titles in Chrome sessi
 
 ### API settings
 
-Chrome stores your selected provider and the base URL, API key and model ID you enter in chrome.storage.local, inside your Chrome profile on this device, and does not sync them to other devices. The extension encrypts the API key with AES-GCM before writing it to storage. It does not encrypt the base URL or model ID. The extension generates the encryption key on this device and keeps it in its own IndexedDB as a non-exportable key, so no script can read the key itself. chrome.storage.local also records the API address you agreed to send subtitles to, as its scheme, host and port only. Video site pages cannot read the API key, and neither can the scripts the extension runs inside those pages. The extension sends the API key only to the API address you entered, in three kinds of requests: translating subtitles, fetching the model list and testing the connection. The connection test sends a fixed English sentence, not subtitles.
+Chrome stores the base URL, API key and model ID you enter in chrome.storage.local, inside your Chrome profile on this device, and does not sync them to other devices. The extension encrypts the API key with AES-GCM before writing it to storage. It does not encrypt the base URL or model ID. The extension generates the encryption key on this device and keeps it in its own IndexedDB as a non-exportable key, so no script can read the key itself. chrome.storage.local also records the API address you agreed to send subtitles to, as its scheme, host and port only. Video site pages cannot read the API key, and neither can the scripts the extension runs inside those pages. The extension sends the API key only to the API address you entered, in three kinds of requests: translating subtitles, fetching the model list and testing the connection. The connection test sends a fixed English sentence, not subtitles.
 
 ### Model list
 
@@ -134,7 +134,7 @@ The extension accepts only HTTPS base URLs, so your API key and subtitle text tr
 
 - `storage` saves the settings and caches listed above.
 - Access to YouTube and X lets the extension read subtitles and show bilingual subtitles on the player.
-- Optional site access lets the extension reach your API. It covers HTTPS sites plus localhost and 127.0.0.1 on your own computer. When you save settings, the extension asks only for the host of your selected translation provider.
+- Optional site access lets the extension reach your API. It covers HTTPS sites plus localhost and 127.0.0.1 on your own computer. When you save settings, the extension asks only for the host of your configured translation provider.
 
 ## Limited Use
 

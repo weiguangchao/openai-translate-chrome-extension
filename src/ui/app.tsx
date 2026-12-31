@@ -1030,7 +1030,7 @@ const AboutPage = () => (
         {t(
           "Subline 没有自己的服务器。字幕原文和视频标题直接发送给你配置的 OpenAI 兼容服务。设置保存在本机，API Key 加密保存。",
           "Subline has no servers of its own. Subtitles and the video title go directly to your OpenAI-compatible service. Settings stay on your device, and your API Key is encrypted.",
-          "Subline 沒有自己的伺服器。字幕原文與影片標題會直接傳送給你設定的 OpenAI 兼容服務。設定儲存在本機，API Key 加密儲存。",
+          "Subline 沒有自己的伺服器。字幕原文與影片標題會直接傳送給你設定的 OpenAI 相容服務。設定儲存在本機，API Key 加密儲存。",
           "Subline は独自のサーバーを持ちません。字幕の原文と動画タイトルは設定した OpenAI 互換サービスに直接送信されます。設定はこのデバイスに保存され、API Key は暗号化されます。"
         )}
       </li>
