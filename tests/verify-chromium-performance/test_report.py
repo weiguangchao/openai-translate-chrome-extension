@@ -83,7 +83,8 @@ class Table(unittest.TestCase):
         output.run(cases[0], trips=[1.0], ready=None)
         text = report.report(self.root)
         _, row = self.rows(text)
-        self.assertTrue(row.startswith(f'| X | 1/2 | {report.UNAVAILABLE} (0/2) |'), row)
+        self.assertTrue(row.startswith('| X | 1/2 | - | - |'), row)
+        self.assertIn('部分用例未运行；等待无就绪译文', row)
         self.assertIn('x2: no timing-valid attempt (0 tried)', text)
 
     def test_loading_share_sums_rate_converted_seconds_instead_of_averaging_percentages(self):
@@ -106,7 +107,8 @@ class Table(unittest.TestCase):
         cases = [case('y1', 'https://www.youtube.com/watch?v=a', 1)]
         Output(self.root, cases).run(cases[0], trips=[], failed_trip=3.0)
         _, row = self.rows(report.report(self.root))
-        self.assertIn(f'| {report.UNAVAILABLE} | 0 |', row)
+        self.assertIn('| - | 0 |', row)
+        self.assertIn('Provider p90 无成功样本', row)
 
     def test_invalid_attempts_are_excluded_and_named(self):
         cases = [case('y1', 'https://www.youtube.com/watch?v=a', 1)]
@@ -194,7 +196,7 @@ class Table(unittest.TestCase):
         _, row = self.rows(report.report(self.root))
         # Requests: y1 has 2 openai / 3 sent (ids 1, 2, 4; id 3 unsent); y2 has 2 openai / 2 sent -> 4/5 = 80.00%
         # Captions: y1 has 1 openai / 4 unique (cues 1, 9, 10, 12); y2 has 3 openai / 3 unique -> 4/7 = 57.14%
-        self.assertTrue(row.endswith('| 80.00% (4/5) | 57.14% (4/7) |'), row)
+        self.assertTrue(row.endswith('| 80.00% (4/5) | 57.14% (4/7) | - |'), row)
 
     def test_reused_cue_indices_and_boundary_cue_shift_on_x(self):
         cases = [case('x1', 'https://x.com/a/status/1', 1)]
@@ -234,7 +236,7 @@ class Table(unittest.TestCase):
         _, row = self.rows(report.report(self.root))
         # Requests: 2 openai / 3 sent = 66.67%
         # Captions: 6 unique (2 opening + 1 landing + 1 boundary shifted/merged + 1 playing reused + 1 missed), 4 openai = 66.67%
-        self.assertTrue(row.endswith('| 66.67% (2/3) | 66.67% (4/6) |'), row)
+        self.assertTrue(row.endswith('| 66.67% (2/3) | 66.67% (4/6) | - |'), row)
 
     def test_pure_microsoft_run_shows_zero_percent_and_old_artifacts_stay_unavailable(self):
         cases = [case('y1', 'https://www.youtube.com/watch?v=a', 1)]
@@ -253,8 +255,55 @@ class Table(unittest.TestCase):
         })
         text = report.report(self.root)
         _, old_row, ms_row = self.rows(text)
-        self.assertTrue(old_row.endswith(f'| {report.UNAVAILABLE} | {report.UNAVAILABLE} |'), old_row)
-        self.assertTrue(ms_row.endswith('| 0.00% (0/2) | 0.00% (0/2) |'), ms_row)
+        self.assertTrue(old_row.endswith('| - | - | OpenAI 占比缺少 provider 字段 |'), old_row)
+        self.assertTrue(ms_row.endswith('| 0.00% (0/2) | 0.00% (0/2) | - |'), ms_row)
+
+    def test_unavailable_reasons_appear_in_remarks_column_without_repeating_across_cells(self):
+        cases = [
+            case('y1', 'https://www.youtube.com/watch?v=a', 1),
+            case('y2', 'https://www.youtube.com/watch?v=b', 2),
+            case('x1', 'https://x.com/a/status/1', 1),
+        ]
+        output = Output(self.root, cases, builds=('unrun', 'ad', 'mixed', 'empty'))
+        # ad build: y1 failed due to an ad, y2 unrun -> single invalid cause is 播放广告; x1 unrun -> 未运行.
+        output.run(cases[0], build='ad', phase_overrides={'playing': {'ad': True}})
+        # mixed build: y1 failed due to an ad, y2 failed due to rateMismatch -> 无有效样本.
+        output.run(cases[0], build='mixed', phase_overrides={'playing': {'ad': True}})
+        output.run(cases[1], build='mixed', invalid=True)
+        # empty build: valid run with 0 loading/ready, missing playing.json, and empty batches/sentences on x1.
+        output.run(cases[0], build='empty', loading=0.0, phase_overrides={'playing': {'states': {'loading': 0.0, 'ready': 0.0}}},
+                   phase_files={'opening': {'batches': [], 'sentences': []}, 'landing': {'batches': [], 'sentences': []}})
+        output.run(cases[2], build='empty', trips=[],
+                   phase_files={'opening': {'batches': [], 'sentences': []},
+                                'landing': {'batches': [], 'sentences': []},
+                                'playing': {'batches': [], 'sentences': []}})
+        header, *rows = self.rows(report.report(self.root))
+        self.assertTrue(header.endswith('| 备注 |'), header)
+        by_key = {tuple(row.split(' | ')[0:2]): row for row in rows}
+        self.assertEqual(
+            by_key[('| YouTube', 'unrun')],
+            '| YouTube | unrun | 0/2 | - | - | - | - | 0 | - | - | 未运行 |',
+        )
+        self.assertEqual(
+            by_key[('| YouTube', 'ad')],
+            '| YouTube | ad | 0/2 | - | - | - | - | 0 | - | - | 播放广告 |',
+        )
+        self.assertEqual(
+            by_key[('| X', 'ad')],
+            '| X | ad | 0/1 | - | - | - | - | 0 | - | - | 未运行 |',
+        )
+        self.assertEqual(
+            by_key[('| YouTube', 'mixed')],
+            '| YouTube | mixed | 0/2 | - | - | - | - | 0 | - | - | 无有效样本 |',
+        )
+        self.assertIn(
+            '| - | - | 0 (部分缺失) | - | - | 部分用例未运行；播放 loading 无字幕状态；Provider p90 缺少 trace；OpenAI 占比缺少 trace |',
+            by_key[('| YouTube', 'empty')],
+        )
+        self.assertIn(
+            '| - | 0 | - | - | Provider p90 无成功样本；OpenAI 请求占比无已发请求；OpenAI 字幕占比无字幕记录 |',
+            by_key[('| X', 'empty')],
+        )
 
 
 if __name__ == '__main__':

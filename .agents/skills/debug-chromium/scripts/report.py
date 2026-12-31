@@ -17,11 +17,26 @@ from urllib.parse import urlsplit
 from verify import PHASES, assess
 from worker_trace import continuous, nearest_rank
 
-UNAVAILABLE = '不可用'
+EMPTY = '-'
 PROVIDERS = ('openai', 'microsoft')
+ISSUE_REASONS = {
+    'an ad played during the trace': '播放广告',
+    'no source caption showed': '无原文字幕',
+    'collection did not complete': '采集未完成',
+    'playback rate differs from the plan': '倍速不一致',
+    'rateMismatch': '倍速不一致',
+    'clock was throttled or the rate changed': '时钟异常',
+    'clockTruncated': '时钟异常',
+    'clockMissing': '时钟异常',
+    'video ended before the requested duration': '视频提前结束',
+    'states cover less than 80% of played time': '状态覆盖不足',
+    'trace does not start at the planned position': '起始位置偏移',
+    'build reload was not verified': '构建重载未确认',
+    'landing must use exactly one seek': '跳转次数异常',
+}
 HEADER = [
     '平台', '有效组数', '打开等待中位数 s', '跳转等待中位数 s', '播放 loading',
-    'Provider p90 s', '成功样本', 'OpenAI 请求占比', 'OpenAI 字幕占比',
+    'Provider p90 s', '成功样本', 'OpenAI 请求占比', 'OpenAI 字幕占比', '备注',
 ]
 
 
@@ -150,17 +165,69 @@ def seconds(value):
     return f'{value:.2f}'
 
 
+def single_issue_label(issue_messages):
+    labels = {ISSUE_REASONS.get(message, '无有效样本') for message in issue_messages}
+    return next(iter(labels)) if len(labels) == 1 else None
+
+
+def row_unavailable_reason(tried_count, issue_messages):
+    if tried_count == 0:
+        return '未运行'
+    return single_issue_label(issue_messages) or '无有效样本'
+
+
 def median_cell(values, planned):
     available = [v for v in values if v is not None]
     if not available:
-        return f'{UNAVAILABLE} (0/{planned})'
+        return EMPTY
     return f'{seconds(statistics.median(available))} ({len(available)}/{planned})'
 
 
 def ratio_cell(numerator, denominator, missing):
     if denominator <= 0:
-        return UNAVAILABLE
+        return EMPTY
     return f'{100 * numerator / denominator:.2f}% ({numerator}/{denominator})' + (' (部分缺失)' if missing else '')
+
+
+def build_remarks(chosen, unrun_cases, failed_cases, missing_case_issues, tried_total, invalid_issues,
+                  opening, landing, loading, ready, p90, trips_missing,
+                  total_req, total_cap, phase_files_missing, req_meta_missing, cap_meta_missing):
+    if not chosen:
+        return row_unavailable_reason(tried_total, invalid_issues)
+    remarks = []
+    if failed_cases and unrun_cases:
+        remarks.append('部分用例未运行或无效')
+    elif failed_cases:
+        label = single_issue_label(missing_case_issues)
+        remarks.append(f'部分用例无效（{label}）' if label and label != '无有效样本' else '部分用例无效')
+    elif unrun_cases:
+        remarks.append('部分用例未运行')
+    opening_missing = not any(v is not None for v in opening)
+    landing_missing = not any(v is not None for v in landing)
+    if opening_missing and landing_missing:
+        remarks.append('等待无就绪译文')
+    elif opening_missing:
+        remarks.append('打开等待无就绪译文')
+    elif landing_missing:
+        remarks.append('跳转等待无就绪译文')
+    if loading + ready <= 0:
+        remarks.append('播放 loading 无字幕状态')
+    if p90 is None:
+        remarks.append('Provider p90 缺少 trace' if trips_missing else 'Provider p90 无成功样本')
+    req_reason = (
+        '缺少 trace' if phase_files_missing else '缺少 provider 字段' if req_meta_missing else '无已发请求'
+    ) if total_req <= 0 else None
+    cap_reason = (
+        '缺少 trace' if phase_files_missing else '缺少 provider 字段' if cap_meta_missing else '无字幕记录'
+    ) if total_cap <= 0 else None
+    if req_reason and req_reason == cap_reason:
+        remarks.append(f'OpenAI 占比{req_reason}')
+    else:
+        if req_reason:
+            remarks.append(f'OpenAI 请求占比{req_reason}')
+        if cap_reason:
+            remarks.append(f'OpenAI 字幕占比{cap_reason}')
+    return '；'.join(remarks) if remarks else EMPTY
 
 
 def report(output):
@@ -175,17 +242,29 @@ def report(output):
             chosen, opening, landing, durations = [], [], [], []
             loading = ready = 0.0
             openai_req = total_req = openai_cap = total_cap = 0
-            trips_missing = req_missing = cap_missing = False
+            trips_missing = phase_files_missing = req_meta_missing = cap_meta_missing = False
+            tried_total = unrun_cases = failed_cases = 0
+            invalid_issues, missing_case_issues = [], []
             for case in cases:
                 tried = [a for a in attempts if a['run']['case']['name'] == case['name'] and a['run']['build']['name'] == build]
+                tried_total += len(tried)
                 valid = [a for a in tried if a['assessment']['dataValid']]
+                case_issues = []
                 for skipped in tried:
                     if valid and skipped is valid[0]:
                         continue
                     issues = skipped['assessment']['issues']
+                    for messages in issues.values():
+                        invalid_issues.extend(messages)
+                        case_issues.extend(messages)
                     why = '; '.join(f'{k}: {", ".join(v)}' for k, v in issues.items()) or 'an earlier valid attempt was used'
                     notes.append(f"{build} {case['name']} attempt {skipped['attempt']} excluded: {why}")
                 if not valid:
+                    if tried:
+                        failed_cases += 1
+                        missing_case_issues.extend(case_issues)
+                    else:
+                        unrun_cases += 1
                     notes.append(f"{build} {case['name']}: no timing-valid attempt ({len(tried)} tried)")
                     continue
                 used = valid[0]
@@ -205,33 +284,41 @@ def report(output):
                 else:
                     durations.extend(trips)
                 if missing_phases:
-                    req_missing = cap_missing = True
+                    phase_files_missing = True
                     missing_files = ', '.join(f'{phase}.json' for phase in missing_phases)
                     notes.append(f"{build} {case['name']}: {missing_files} missing, OpenAI shares unavailable")
                 else:
                     req_counts = openai_requests(phases)
                     if req_counts is None:
-                        req_missing = True
+                        req_meta_missing = True
                         notes.append(f"{build} {case['name']}: batch provider metadata missing, OpenAI request share unavailable")
                     else:
                         openai_req += req_counts[0]
                         total_req += req_counts[1]
                     cap_counts = openai_captions(phases)
                     if cap_counts is None:
-                        cap_missing = True
+                        cap_meta_missing = True
                         notes.append(f"{build} {case['name']}: caption provider metadata missing, OpenAI caption share unavailable")
                     else:
                         openai_cap += cap_counts[0]
                         total_cap += cap_counts[1]
             planned = len(cases)
-            share = f'{100 * loading / (loading + ready):.2f}%' if chosen and loading + ready > 0 else UNAVAILABLE
+            share = f'{100 * loading / (loading + ready):.2f}%' if chosen and loading + ready > 0 else EMPTY
             p90 = nearest_rank(durations, 0.9)
+            req_missing = phase_files_missing or req_meta_missing
+            cap_missing = phase_files_missing or cap_meta_missing
+            remark = build_remarks(
+                chosen, unrun_cases, failed_cases, missing_case_issues, tried_total, invalid_issues,
+                opening, landing, loading, ready, p90, trips_missing,
+                total_req, total_cap, phase_files_missing, req_meta_missing, cap_meta_missing,
+            )
             rows.append([place, *([build] if len(builds) > 1 else []), f'{len(chosen)}/{planned}',
                          median_cell(opening, planned), median_cell(landing, planned), share,
-                         seconds(p90) if p90 is not None else UNAVAILABLE,
+                         seconds(p90) if p90 is not None else EMPTY,
                          str(len(durations)) + (' (部分缺失)' if trips_missing else ''),
                          ratio_cell(openai_req, total_req, req_missing),
-                         ratio_cell(openai_cap, total_cap, cap_missing)])
+                         ratio_cell(openai_cap, total_cap, cap_missing),
+                         remark])
     header = HEADER[:1] + (['构建'] if len(builds) > 1 else []) + HEADER[1:]
     rates = sorted({case['rate'] for case in plan['cases']})
     lines = ['| ' + ' | '.join(header) + ' |', '| ' + ' | '.join('---' for _ in header) + ' |']
