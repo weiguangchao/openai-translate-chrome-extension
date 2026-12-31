@@ -147,8 +147,8 @@ class Headless(unittest.TestCase):
         with self.assertRaises(ProcessLookupError):
             os.kill(record["browser_pid"], 0)
 
-    def test_openai_with_microsoft_fallback_saves_and_passes_its_connection_test(self):
-        """Saving OpenAI with Microsoft consent asks for two origins; one grant left the save waiting."""
+    def test_openai_saves_and_passes_its_connection_test(self):
+        """Saving OpenAI requests host permission, persists settings, and passes its connection test."""
         if not (REPO / "dist/prod/manifest.json").is_file():
             self.fail("Build Subline first: npm run build:store")
         extension = self.root / "dist"
@@ -158,10 +158,9 @@ class Headless(unittest.TestCase):
         env = self.root / "provider.env"
         env.write_text(f"OPENAI_BASE_URL={provider.url}\nOPENAI_MODEL=test-model\nOPENAI_API_KEY={KEY}\n")
         env.chmod(0o600)
-        _, record = self.launch(extension, "--headless", "--provider", "openai", "--provider-env", str(env),
-                                "--microsoft-fallback")
+        _, record = self.launch(extension, "--headless", "--provider", "openai", "--provider-env", str(env))
         self.assertEqual(record["provider"], {
-            "kind": "openai", "origins": ["http://127.0.0.1/*", "https://edge.microsoft.com/*"],
+            "kind": "openai", "origins": ["http://127.0.0.1/*"],
         })
         self.assertEqual([(r["model"], r["authorization"]) for r in provider.requests],
                          [("test-model", f"Bearer {KEY}")])
@@ -188,7 +187,7 @@ class Headless(unittest.TestCase):
         self.assertEqual((saved["provider"], saved["baseUrl"], saved["model"]),
                          ("openai", provider.url, "test-model"))
         self.assertEqual(set(saved["providerConsent"].split(",")),
-                         {provider.url.removesuffix("/v1"), "https://edge.microsoft.com"})
+                         {provider.url.removesuffix("/v1")})
 
     def test_background_returns_once_ready_and_refuses_a_used_output(self):
         extension = copy_extension()
@@ -213,7 +212,7 @@ class Headless(unittest.TestCase):
         env.write_text("OPENAI_BASE_URL=http://example.com/v1\nOPENAI_MODEL=m\nOPENAI_API_KEY=k\n")
         for extra, message in [(["--provider", "openai"], "--provider-env"),
                                (["--provider", "openai", "--provider-env", str(env)], "OPENAI_BASE_URL"),
-                               (["--microsoft-fallback"], "--provider openai")]:
+                               (["--provider-env", str(env)], "--provider openai")]:
             with self.subTest(extra=extra):
                 result = subprocess.run(self.command(sys.executable, extension, *extra),
                                         cwd=REPO, capture_output=True, text=True, timeout=15)

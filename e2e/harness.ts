@@ -1,20 +1,12 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import {
-  cp,
-  mkdtemp,
-  readFile,
-  readdir,
-  rm,
-  writeFile,
-} from "node:fs/promises";
+import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { chromium, expect } from "@playwright/test";
 import type { BrowserContext, Page, Route, TestInfo } from "@playwright/test";
 
-import { MICROSOFT_ORIGIN } from "../src/shared/settings";
 import type { Settings } from "../src/shared/settings";
 import { TRACE_PREFIX } from "../src/shared/trace";
 import type { TraceEvent } from "../src/shared/trace";
@@ -102,7 +94,6 @@ interface Cue {
   text: string;
 }
 interface Options {
-  microsoftHost?: boolean;
   long?: boolean;
   dense?: boolean;
   hold?: boolean;
@@ -671,8 +662,8 @@ export class Player {
   }
 }
 
-const prepareExtensionPath = async (profile: string, options: Options) => {
-  let extensionPath = path.resolve(
+const prepareExtensionPath = async () => {
+  const extensionPath = path.resolve(
     process.env.SUBLINE_EXTENSION_PATH ?? "dist/prod"
   );
   expect(
@@ -680,27 +671,6 @@ const prepareExtensionPath = async (profile: string, options: Options) => {
       await readFile(path.join(extensionPath, "manifest.json"), "utf-8")
     )
   ).toEqual(JSON.parse(await readFile("public/manifest.json", "utf-8")));
-  if (options.microsoftHost === true) {
-    const fixturePath = path.join(profile, "fixture-extension");
-    await cp(extensionPath, fixturePath, { recursive: true });
-    extensionPath = fixturePath;
-    const manifest: unknown = JSON.parse(
-      await readFile(path.join(extensionPath, "manifest.json"), "utf-8")
-    );
-    if (
-      manifest === null ||
-      typeof manifest !== "object" ||
-      !("host_permissions" in manifest) ||
-      !Array.isArray(manifest.host_permissions)
-    ) {
-      throw new Error("Invalid extension manifest");
-    }
-    manifest.host_permissions.push(`${MICROSOFT_ORIGIN}/*`);
-    await writeFile(
-      path.join(extensionPath, "manifest.json"),
-      JSON.stringify(manifest)
-    );
-  }
   return extensionPath;
 };
 
@@ -787,7 +757,7 @@ export const withPlayer = async (
     });
   };
   try {
-    const extensionPath = await prepareExtensionPath(profile, options);
+    const extensionPath = await prepareExtensionPath();
     const buildSha256 = await hashExtensionDir(extensionPath);
     context = await chromium.launchPersistentContext(profile, {
       channel: "chromium",
@@ -823,7 +793,6 @@ export const withPlayer = async (
       browser: context.browser()?.version(),
       extensionId: player.extensionId,
       buildSha256,
-      fixtureMicrosoftHost: Boolean(options.microsoftHost),
     });
     await run(player);
     expect(

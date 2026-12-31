@@ -7,8 +7,7 @@ export interface SubtitleStyle {
   color: string;
   size: number;
 }
-export type ProviderKind = "microsoft" | "openai";
-export const MICROSOFT_ORIGIN = "https://edge.microsoft.com";
+export type ProviderKind = "openai";
 
 export interface Settings {
   provider: ProviderKind;
@@ -151,12 +150,11 @@ const applyStringSettings = (result: Settings, value: object): void => {
     result.model = value.model;
   }
   if ("providerConsent" in value && typeof value.providerConsent === "string") {
-    result.providerConsent = value.providerConsent;
-  }
-  if ("provider" in value && value.provider === "microsoft") {
-    result.providerConsent = result.providerConsent
+    result.providerConsent = value.providerConsent
       .split(",")
-      .filter((origin) => origin !== MICROSOFT_ORIGIN)
+      .filter(
+        (origin) => origin !== "" && origin !== "https://edge.microsoft.com"
+      )
       .join(",");
   }
   if (
@@ -281,9 +279,6 @@ export const validateBaseUrl = (raw: string): URL => {
 };
 
 export const providerOrigin = (settings: Settings): string => {
-  if (settings.provider === "microsoft") {
-    return MICROSOFT_ORIGIN;
-  }
   try {
     return validateBaseUrl(settings.baseUrl).origin;
   } catch {
@@ -299,7 +294,6 @@ export const hasProviderConsent = (settings: Settings): boolean => {
 };
 
 export const isProviderConfigured = (settings: Settings): boolean =>
-  settings.provider === "microsoft" ||
   Boolean(settings.apiKey.trim() && settings.model.trim());
 
 export const publicSettings = (
@@ -324,9 +318,6 @@ export const validateSettings = (
   settings: Settings,
   requireConnection = false
 ): void => {
-  if (settings.provider === "microsoft") {
-    return;
-  }
   validateBaseUrl(settings.baseUrl);
   if (requireConnection && !settings.apiKey.trim()) {
     throw new Error(

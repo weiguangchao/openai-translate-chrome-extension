@@ -15,29 +15,16 @@ import {
   hasProviderConsent,
   normalizeSettings,
   publicSettings,
-  MICROSOFT_ORIGIN,
   STORAGE_KEY,
 } from "../shared/settings";
 import type { Settings } from "../shared/settings";
 import { loadSettings } from "../shared/storage";
 import { printTrace, readTraceRequest } from "../shared/trace";
-import { MicrosoftAccess } from "./microsoft-access";
-import { HybridTranslationQueue } from "./queue";
-import { RecoveryPorts } from "./recovery";
+import { TranslationQueue } from "./queue";
 import { TranslationStore } from "./translation-store";
 
 const translations = new TranslationStore();
-const queue = new HybridTranslationQueue(
-  translations,
-  printTrace,
-  () =>
-    access.allowed &&
-    settings.providerConsent.split(",").includes(MICROSOFT_ORIGIN)
-);
-const access = new MicrosoftAccess(() => {
-  queue.cancelFallback();
-  recovery.closeAll();
-});
+const queue = new TranslationQueue(translations, printTrace);
 let settings: Settings;
 let translationRevision = crypto.randomUUID();
 let updateSequence = 0;
@@ -51,22 +38,7 @@ const ready = (async () => {
   });
   settings = await loadSettings();
   setUiLanguage(settings.uiLanguage);
-  await access.refresh();
-  await translations.retainPreview(new Set());
 })();
-const recovery = new RecoveryPorts(
-  queue,
-  ready,
-  () => settings,
-  () => translationRevision,
-  (platform) =>
-    settings.enabled &&
-    settings[platform] &&
-    hasProviderConsent(settings) &&
-    access.allowed &&
-    settings.providerConsent.split(",").includes(MICROSOFT_ORIGIN)
-);
-chrome.runtime.onConnect.addListener(recovery.connect);
 
 const requireEnabled = (platform: PlatformId): void => {
   if (!settings.enabled || !settings[platform]) {
@@ -98,7 +70,6 @@ const contentRequest = async (
   consumer: string,
   document?: string
 ): Promise<unknown> => {
-  recovery.closeDocument(consumer, document);
   const previous = consumers.get(consumer);
   if (previous && previous.document !== document) {
     queue.release([consumer]);
@@ -113,14 +84,12 @@ const contentRequest = async (
     return undefined;
   }
   if (type === "prefetch-hold") {
-    recovery.closeParent(consumer);
     queue.hold(consumer, readHoldRequest(message).time);
     return undefined;
   }
   if (type === "prefetch") {
     const snapshot = readPrefetchRequest(message);
     if (snapshot.cues.length === 0) {
-      recovery.closeParent(consumer);
       consumers.delete(consumer);
       queue.release([consumer]);
       return undefined;
@@ -143,15 +112,16 @@ const contentRequest = async (
   }
   if (type === "translate") {
     requireEnabled(platform);
-    const { text, cacheOnly, landing, captionLanguage, pageTitle } =
+    const { text, cacheOnly, captionLanguage, pageTitle } =
       readTranslateRequest(message);
     const effective = { ...settings, captionLanguage, pageTitle };
     if (cacheOnly) {
-      return await queue.lookup(effective, text);
+      const translation = await queue.lookup(effective, text);
+      return translation === null
+        ? null
+        : { translation, provider: effective.provider };
     }
-    return landing
-      ? await queue.prepare(consumer, effective, text)
-      : await queue.request(consumer, effective, text);
+    return await queue.requestCaption(consumer, effective, text);
   }
   throw new Error(
     t(
@@ -271,9 +241,6 @@ chrome.storage.onChanged.addListener((changes, area) => {
       return;
     }
     const change = classifySettingsChange(settings, next);
-    const microsoftWasAllowed = settings.providerConsent
-      .split(",")
-      .includes(MICROSOFT_ORIGIN);
     settings = next;
     setUiLanguage(settings.uiLanguage);
     if (change.translation) {
@@ -285,24 +252,13 @@ chrome.storage.onChanged.addListener((changes, area) => {
       !hasProviderConsent(settings)
     ) {
       queue.reset();
-      recovery.closeAll();
       consumers.clear();
     } else if (change.availability) {
-      const microsoftAllowed = settings.providerConsent
-        .split(",")
-        .includes(MICROSOFT_ORIGIN);
-      if (microsoftWasAllowed && !microsoftAllowed) {
-        queue.disableMicrosoft();
-        recovery.closeAll();
-      }
       const disabled = [...consumers]
         .filter(([, { platform }]) => !settings[platform])
         .map(([consumer]) => consumer);
       for (const consumer of disabled) {
         consumers.delete(consumer);
-      }
-      for (const consumer of disabled) {
-        recovery.closeParent(consumer);
       }
       queue.release(disabled);
     }

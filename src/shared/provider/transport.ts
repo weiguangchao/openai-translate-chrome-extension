@@ -7,7 +7,6 @@ import {
 export interface ProviderSendPolicy {
   canSend: () => boolean;
   priority: () => number;
-  onStart?: (signal: AbortSignal) => void;
 }
 
 interface PendingSend {
@@ -86,11 +85,6 @@ export const providerFetch = async (
           : AbortSignal.timeout(providerTimeoutMs);
         if (post) {
           sentAt.push({ at: Date.now(), origin });
-        }
-        try {
-          policy?.onStart?.(deadline);
-        } catch {
-          // Ignore observer callback errors.
         }
         const response = await fetch(url, { ...init, signal: deadline });
         resolve({ response, signal: deadline });

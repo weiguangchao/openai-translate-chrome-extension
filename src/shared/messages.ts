@@ -35,7 +35,6 @@ export interface TranslateRequest {
   captionLanguage: Language;
   pageTitle: string;
   cacheOnly?: boolean;
-  landing?: boolean;
 }
 
 export interface PrefetchRequest {
@@ -111,10 +110,9 @@ const pageTitleOf = (message: object): string => {
 
 export const readTranslateRequest = (
   message: object
-): TranslateRequest & { cacheOnly: boolean; landing: boolean } => {
+): TranslateRequest & { cacheOnly: boolean } => {
   const text = "text" in message ? message.text : undefined;
   const cacheOnly = "cacheOnly" in message ? message.cacheOnly : undefined;
-  const landing = "landing" in message ? message.landing : undefined;
   if (!isValidText(text)) {
     throw new Error(
       t(
@@ -129,7 +127,6 @@ export const readTranslateRequest = (
     type: "translate",
     text,
     cacheOnly: cacheOnly === true,
-    landing: landing === true,
     captionLanguage: captionLanguageOf(message),
     pageTitle: pageTitleOf(message),
   };
