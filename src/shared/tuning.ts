@@ -1,4 +1,4 @@
-export const translationBatchLimit = 8;
+export const translationBatchLimit = 3;
 // oxlint-disable-next-line typescript/no-inferrable-types -- widened from literal 4 so timeline tests can override segmentCaptions
 export const segmentCaptions: number = 4;
 export const planSentenceCap = 16;

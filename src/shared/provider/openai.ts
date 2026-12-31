@@ -211,10 +211,8 @@ const translatorInstructions = (
   pageTitle: string
 ): string => {
   const target = englishLanguageName(settings.targetLanguage);
-  const context = pageTitle
-    ? `\n\nThe text comes from a page titled: ${pageTitle}`
-    : "";
-  return `You are a professional native ${target} translator. Translate the text into ${target} accurately and fluently, keeping its meaning, tone, and line breaks. Return only the translation, with no explanations or notes. Return text that needs no translation unchanged.${context}`;
+  const context = pageTitle ? `\nPage title: ${pageTitle}` : "";
+  return `Translate into natural, accurate ${target}, keeping meaning, tone, and line breaks. Output only the translation, with no notes. Leave text needing no translation unchanged.${context}`;
 };
 
 const messageText = (value: unknown): string => {
@@ -330,37 +328,55 @@ const complete = async (
 
 const multiItemProtocol = `
 
-The input is a list of captions. Each caption starts with an id line such as [[p0]], followed by its text, and the list ends with [[source_end]]. Translate each caption on its own, using the other captions only as context. Return every id line exactly as given, once each, followed by its translation. Do not output [[source_end]], a Markdown fence, or anything else.`;
+The input is a JSON object mapping string ids ("0", "1", ...) to captions. Translate each caption on its own using the others only as context. Return only one valid JSON object with the exact same keys ("0", "1", ...) and translated string values; escape any \`"\` inside values as \`\\"\`.`;
+
+const formatBatchInput = (texts: readonly string[]): string =>
+  JSON.stringify(
+    Object.fromEntries(texts.map((text, index) => [String(index), text]))
+  );
+
+const stripJsonFence = (reply: string): string => {
+  const trimmed = reply.trim();
+  const fenced = /^```(?:json)?[ \t]*\r?\n(?<body>[\s\S]*?)\r?\n```$/iu.exec(
+    trimmed
+  );
+  return fenced?.groups?.body === undefined
+    ? trimmed
+    : fenced.groups.body.trim();
+};
+
+const readSingleCaptionTranslation = (reply: string): string[] | null => {
+  const translation = readStoredTranslation(reply);
+  return translation === null ? null : [translation];
+};
 
 const readCaptionTranslations = (
   reply: string,
   count: number
 ): string[] | null => {
-  const response = reply.replace(/\r?\n\[\[source_end\]\]$/u, "");
-  const titles = [
-    ...response.matchAll(/^\[\[(?<id>p\d+|source_end)\]\]\r?$/gmu),
-  ];
-  if (count === 1 && !titles.length) {
-    const translation = readStoredTranslation(response);
-    return translation === null ? null : [translation];
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(stripJsonFence(reply));
+  } catch {
+    return null;
   }
-  if (titles.length !== count || response.slice(0, titles[0].index).trim()) {
+  if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
     return null;
   }
   const items = new Map<string, string>();
-  for (const [index, title] of titles.entries()) {
-    const id = title.groups?.id;
-    const translation = readStoredTranslation(
-      response.slice(title.index + title[0].length, titles[index + 1]?.index)
-    );
-    if (translation === null || id === undefined || items.has(id)) {
+  for (const [key, value] of Object.entries(parsed)) {
+    const translation = readStoredTranslation(value);
+    if (translation === null) {
       return null;
     }
-    items.set(id, translation);
+    items.set(key, translation);
+  }
+  if (items.size !== count) {
+    return null;
   }
   const translations: string[] = [];
   for (let index = 0; index < count; index += 1) {
-    const translation = items.get(`p${index}`);
+    const translation = items.get(String(index));
     if (translation === undefined) {
       return null;
     }
@@ -389,10 +405,14 @@ export const translateCaptionBatch = async (
   onTranslation?: (index: number, translation: string) => void,
   policy?: ProviderSendPolicy
 ): Promise<string[] | null> => {
-  const input = `${texts.map((text, index) => `[[p${index}]]\n${text}`).join("\n")}\n[[source_end]]`;
+  const single = texts.length === 1;
+  const input = single ? texts[0] : formatBatchInput(texts);
+  const instructions = single
+    ? translatorInstructions(settings, settings.pageTitle)
+    : translatorInstructions(settings, settings.pageTitle) + multiItemProtocol;
   const response = await complete(
     settings,
-    translatorInstructions(settings, settings.pageTitle) + multiItemProtocol,
+    instructions,
     input,
     65_536,
     signal,
@@ -400,7 +420,9 @@ export const translateCaptionBatch = async (
     policy
   );
   signal?.throwIfAborted();
-  const translations = readCaptionTranslations(response, texts.length);
+  const translations = single
+    ? readSingleCaptionTranslation(response)
+    : readCaptionTranslations(response, texts.length);
   if (!translations) {
     return null;
   }

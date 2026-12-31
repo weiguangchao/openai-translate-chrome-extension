@@ -468,9 +468,17 @@ export class Player {
       expect(translations[text], `Known Provider input: ${text}`).toBeTruthy();
       return { id, translation: translations[text] };
     });
-    const content = results
-      .map(({ id, translation: translated }) => `[[p${id}]]\n${translated}`)
-      .join("\n");
+    const content =
+      results.length === 1
+        ? results[0].translation
+        : JSON.stringify(
+            Object.fromEntries(
+              results.map(({ id, translation: translated }) => [
+                String(id),
+                translated,
+              ])
+            )
+          );
     await post.route.fulfill({ json: { choices: [{ message: { content } }] } });
   }
   private cues(id: string, language: string, kind: string): Cue[] {
@@ -581,11 +589,24 @@ export class Player {
   private async fulfillProvider(route: Route, worker: string) {
     const request = route.request();
     const { body, content } = readProviderBody(request.postDataJSON());
-    const inputs = [
-      ...content.matchAll(
-        /^\[\[p(?<id>\d+)\]\]\n(?<text>[\s\S]*?)(?=^\[\[(?:p\d+|source_end)\]\]$)/gmu
-      ),
-    ].map((match) => ({ id: Number(match[1]), text: match[2].trim() }));
+    const payload = content.replace(/^Translate to [^:]+:\n\n/u, "").trim();
+    let inputs: { id: number; text: string }[] = [{ id: 0, text: payload }];
+    if (payload.startsWith("{")) {
+      const parsed: unknown = JSON.parse(payload);
+      if (
+        parsed !== null &&
+        typeof parsed === "object" &&
+        !Array.isArray(parsed)
+      ) {
+        inputs = Object.entries(parsed)
+          // oxlint-disable-next-line unicorn/no-array-sort -- tsconfig lib is ES2022 without Array#toSorted
+          .sort(([left], [right]) => Number(left) - Number(right))
+          .map(([id, text]) => ({
+            id: Number(id),
+            text: typeof text === "string" ? text.trim() : "",
+          }));
+      }
+    }
     const key = request.headers().authorization?.replace(/^Bearer /u, "");
     const post: Post = {
       inputs,

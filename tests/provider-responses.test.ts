@@ -71,7 +71,7 @@ describe("provider responses", () => {
                 message: {
                   content: [
                     { type: "thinking", text: "draft" },
-                    { type: "text", text: "[[p0]]\n第一行\n" },
+                    { type: "text", text: "第一行\n" },
                     { type: "text", text: "第二行" },
                   ],
                   reasoning_content: "draft",
@@ -96,32 +96,21 @@ describe("provider responses", () => {
     await expect(translateCaptionBatch(settings, ["One."])).resolves.toBeNull();
   });
 
-  it("translates eight independent captions in one request and maps out-of-order ids", async () => {
+  it("translates a full batch of independent captions in one request and maps out-of-order ids", async () => {
+    const sources = ["First\nline", 'Say "hi"', "<b>three</b>"];
+    const reversed = Object.fromEntries(
+      Array.from({ length: sources.length }, (_, index) => {
+        const id = sources.length - 1 - index;
+        return [String(id), `译文 ${id}`];
+      })
+    );
     const fetch = vi
       .fn<FetchMock>()
-      .mockResolvedValue(
-        translationReply(
-          Array.from(
-            { length: 8 },
-            (_, index) => `[[p${7 - index}]]\n译文 ${7 - index}`
-          ).join("\n"),
-          false
-        )
-      );
+      .mockResolvedValue(translationReply(JSON.stringify(reversed)));
     vi.stubGlobal("fetch", fetch);
     const published = vi.fn<PublishMock>();
-    const sources = [
-      "First\nline",
-      "OpenAI",
-      "<b>three</b>",
-      "{{four}}",
-      "five",
-      "six",
-      "seven",
-      "eight",
-    ];
     const translations = Array.from(
-      { length: 8 },
+      { length: sources.length },
       (_, index) => `译文 ${index}`
     );
     await expect(
@@ -148,34 +137,26 @@ describe("provider responses", () => {
     ) {
       throw new Error("Expected system message");
     }
-    expect(first.content).toContain("[[source_end]]");
+    expect(first.content).toContain("JSON object");
     expect(second).toMatchObject({
-      content: `Translate to Simplified Chinese:\n\n${sources
-        .map((text, index) => `[[p${index}]]\n${text}`)
-        .join("\n")}\n[[source_end]]`,
+      content: `Translate to Simplified Chinese:\n\n${JSON.stringify(
+        Object.fromEntries(sources.map((text, index) => [String(index), text]))
+      )}`,
     });
     expect(published.mock.calls).toStrictEqual(
       translations.map((text, index) => [index, text])
     );
   });
 
-  it("accepts echoed [[source_end]] and single-caption replies without an id line", async () => {
+  it("accepts fenced JSON multi-item replies and plain replies for single captions", async () => {
     vi.stubGlobal(
       "fetch",
       vi
         .fn<FetchMock>()
         .mockResolvedValueOnce(
-          translationReply(
-            "[[p1]]\n第二项\n[[p0]]\n第一项\n[[source_end]]",
-            false
-          )
+          translationReply('```json\n{"1":"第二项","0":"第一项"}\n```')
         )
-        .mockResolvedValueOnce(
-          translationReply("标准-6导弹解决了这个问题。", false)
-        )
-        .mockResolvedValueOnce(
-          translationReply("标准-6导弹解决了这个问题。\n[[source_end]]", false)
-        )
+        .mockResolvedValueOnce(translationReply("标准-6导弹解决了这个问题。"))
     );
     const published = vi.fn<PublishMock>();
     const pairResult = await translateCaptionBatch(
@@ -184,67 +165,50 @@ describe("provider responses", () => {
       undefined,
       published
     );
-    const singleOne = vi.fn<PublishMock>();
-    const singleOneResult = await translateCaptionBatch(
+    const single = vi.fn<PublishMock>();
+    const singleResult = await translateCaptionBatch(
       settings,
       ["The Standard Missile 6 solves this problem."],
       undefined,
-      singleOne
-    );
-    const singleTwo = vi.fn<PublishMock>();
-    const singleTwoResult = await translateCaptionBatch(
-      settings,
-      ["The Standard Missile 6 solves this problem."],
-      undefined,
-      singleTwo
+      single
     );
     expect({
       pairResult,
       publishedCalls: published.mock.calls,
-      singleOneResult,
-      singleOneCalls: singleOne.mock.calls,
-      singleTwoResult,
-      singleTwoCalls: singleTwo.mock.calls,
+      singleResult,
+      singleCalls: single.mock.calls,
     }).toStrictEqual({
       pairResult: ["第一项", "第二项"],
       publishedCalls: [
         [0, "第一项"],
         [1, "第二项"],
       ],
-      singleOneResult: ["标准-6导弹解决了这个问题。"],
-      singleOneCalls: [[0, "标准-6导弹解决了这个问题。"]],
-      singleTwoResult: ["标准-6导弹解决了这个问题。"],
-      singleTwoCalls: [[0, "标准-6导弹解决了这个问题。"]],
+      singleResult: ["标准-6导弹解决了这个问题。"],
+      singleCalls: [[0, "标准-6导弹解决了这个问题。"]],
     });
   });
 
   it.each([
-    [["One."], "[[p0]]\n"],
+    [["One."], ""],
     [["One."], " "],
     [["One."], "字".repeat(5001)],
-    [["One."], "[[p1]]\n第一项"],
     [["One", "Two"], "第一项\n第二项"],
-    [["One."], "[[p0]]\n "],
-    [["One."], `[[p0]]\n${"字".repeat(5001)}`],
-    [["One", "Two"], "[[p0]]\n第一项"],
-    [["One", "Two"], "[[p0]]\n第一项\n[[source_end]]\n[[p1]]\n第二项"],
-    [
-      ["One", "Two"],
-      "[[p0]]\n第一项\n[[p1]]\n第二项\n[[source_end]]\n[[source_end]]",
-    ],
-    [["One", "Two"], "[[p0]]\n第一项\n[[p0]]\n重复"],
-    [["One", "Two"], "[[p0]]\n第一项\n[[p2]]\n未知"],
-    [["One", "Two"], "[[p00]]\n第一项\n[[p1]]\n第二项"],
-    [["One", "Two"], "说明\n[[p0]]\n第一项\n[[p1]]\n第二项"],
-    [["One", "Two"], "```\n[[p0]]\n第一项\n[[p1]]\n第二项\n```"],
-    [["One", "Two"], "[[p0]]\n第一项\n[[p1]]\n"],
-    [["One", "Two"], `[[p0]]\n第一项\n[[p1]]\n${"字".repeat(5001)}`],
+    [["One", "Two"], '["第一项", "第二项"]'],
+    [["One", "Two"], '{"0": "第一项"}'],
+    [["One", "Two"], '{"0": "第一项", "1": "第二项", "2": "多余"}'],
+    [["One", "Two"], '{"0": "第一项", "0": "重复"}'],
+    [["One", "Two"], '{"0": "第一项", "2": "未知"}'],
+    [["One", "Two"], '{"00": "第一项", "1": "第二项"}'],
+    [["One", "Two"], '说明\n{"0": "第一项", "1": "第二项"}'],
+    [["One", "Two"], '{"0": "第一项", "1": ""}'],
+    [["One", "Two"], '{"0": "第一项", "1": 123}'],
+    [["One", "Two"], JSON.stringify({ "0": "第一项", "1": "字".repeat(5001) })],
   ] as const)(
     "rejects malformed reply without publishing partial captions or retrying (%j)",
     async (sources, content) => {
       const fetch = vi
         .fn<FetchMock>()
-        .mockResolvedValue(translationReply(content, false));
+        .mockResolvedValue(translationReply(content));
       vi.stubGlobal("fetch", fetch);
       const published = vi.fn<PublishMock>();
       const pending = translateCaptionBatch(
