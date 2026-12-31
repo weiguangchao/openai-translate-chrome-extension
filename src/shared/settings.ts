@@ -115,7 +115,7 @@ export const DEFAULT_SETTINGS: Settings = {
   original: { color: "#FFFFFF", size: 22 },
   translation: { color: "#FFFFFF", size: 22 },
   backgroundOpacity: 80,
-  subtitleGap: 6,
+  subtitleGap: 2,
   translationOnly: false,
   youtube: true,
   x: true,
