@@ -51,7 +51,24 @@ class Validity(unittest.TestCase):
         self.assertFalse(result['performancePassed'])
         self.assertEqual(result['metrics']['waitAfterSeeking'], 2)
         self.assertEqual(result['metrics']['providerP50'], 3)
+        self.assertEqual(result['metrics']['invalidRate'], 0)
         self.assertEqual(result['metrics']['providerResults'], {'ok': 10, 'aborted': 2})
+
+    def test_invalid_rate_counts_invalid_over_completed_replies_and_supports_thresholds(self):
+        run = collected()
+        run['traces']['playing']['stats']['batches']['results'] = {'ok': 9, 'invalid': 1, 'aborted': 2, 'pending': 1}
+        result = verify.assess(run, {'invalidRate': 0.05})
+        self.assertTrue(result['dataValid'])
+        self.assertEqual(result['metrics']['invalidRate'], 0.1)
+        self.assertFalse(result['performancePassed'])
+        self.assertIn('invalidRate', result['performanceFailures'])
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'plan.json'
+            path.write_text(json.dumps({
+                'cases': [{'name': 'x', 'url': 'https://x.com/a/status/1', 'rate': 1, 'seek': [300]}],
+                'thresholds': {'invalidRate': 0.05},
+            }))
+            self.assertEqual(measure.load_plan(path)['thresholds']['invalidRate'], 0.05)
 
     def test_missing_translation_or_successful_requests_is_not_zero(self):
         run = collected()
@@ -60,7 +77,7 @@ class Validity(unittest.TestCase):
                                   batches={'measured': 0, 'p50': 0, 'p90': 0, 'results': {'aborted': 12}})
         result = verify.assess(run)
         self.assertTrue(result['dataValid'])
-        for metric in ('waitAfterOpening', 'waitAfterSeeking', 'providerP50', 'providerP90'):
+        for metric in ('waitAfterOpening', 'waitAfterSeeking', 'providerP50', 'providerP90', 'invalidRate'):
             self.assertIsNone(result['metrics'][metric])
         self.assertEqual(result['metrics']['loadingWhilePlaying'], 1)
 

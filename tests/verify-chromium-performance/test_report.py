@@ -26,7 +26,7 @@ class Output:
             {'identity': {'plan': plan, 'builds': [{'name': b} for b in builds]}}))
 
     def run(self, case, build='current', attempt=1, trips=(), invalid=False, ready=12.0, loading=10.0,
-            failed_trip=None, phase_overrides=None, include_playing_file=True):
+            failed_trip=None, phase_overrides=None, include_playing_file=True, phase_files=None):
         folder = self.root / 'runs' / case['name'] / build / str(attempt)
         folder.mkdir(parents=True)
         rate = case['rate']
@@ -42,12 +42,18 @@ class Output:
         run = {'case': case, 'build': {'name': build}, 'durations': {'opening': 45, 'landing': 45, 'playing': 180},
                'thresholds': {}, 'traces': traces, 'seek': {'seeks': 1}, 'seekTarget': 300.0, 'reloadVerified': True}
         (folder / 'run.json').write_text(json.dumps(run))
+        if phase_files is not None:
+            for phase, content in phase_files.items():
+                (folder / f'{phase}.json').write_text(json.dumps(content))
+            return folder
         if not include_playing_file:
             return folder
         batches = [{'result': 'ok', 'roundTrip': trip} for trip in trips]
         if failed_trip is not None:
             batches.append({'result': 'error', 'roundTrip': failed_trip})
         batches.append({'result': 'aborted', 'roundTrip': None})
+        (folder / 'opening.json').write_text(json.dumps({'batches': []}))
+        (folder / 'landing.json').write_text(json.dumps({'batches': []}))
         (folder / 'playing.json').write_text(json.dumps({'batches': batches}))
         return folder
 
@@ -73,7 +79,7 @@ class Table(unittest.TestCase):
         output.run(cases[0], trips=[1.0])
         output.run(cases[1], trips=[2.0], ready=16.0)
         header, row = self.rows(report.report(self.root))
-        self.assertEqual(header, '| 平台 | 有效组数 | 打开等待中位数 s | 跳转等待中位数 s | 播放 loading | Provider p90 s | 成功样本 | 备注 |')
+        self.assertEqual(header, '| 平台 | 有效组数 | 打开等待中位数 s | 跳转等待中位数 s | 播放 loading | Provider p90 s | 成功样本 | Invalid 率 | 备注 |')
         self.assertIn('| YouTube | 2/2 | 2.50 (2/2) |', row)
         self.assertTrue(row.endswith('| - |'), row)
 
@@ -107,7 +113,7 @@ class Table(unittest.TestCase):
         cases = [case('y1', 'https://www.youtube.com/watch?v=a', 1)]
         Output(self.root, cases).run(cases[0], trips=[], failed_trip=3.0)
         _, row = self.rows(report.report(self.root))
-        self.assertIn('| - | 0 | Provider p90 无成功样本 |', row)
+        self.assertIn('| - | 0 | - | Provider p90 无成功样本；Invalid 率无已完成回复 |', row)
 
     def test_invalid_attempts_are_excluded_and_named(self):
         cases = [case('y1', 'https://www.youtube.com/watch?v=a', 1)]
@@ -116,7 +122,7 @@ class Table(unittest.TestCase):
         output.run(cases[0], attempt=2, trips=[1.0])
         text = report.report(self.root)
         _, row = self.rows(text)
-        self.assertIn('| 1.00 | 1 | - |', row)
+        self.assertIn('| 1.00 | 1 | 0.00% (0/1) | - |', row)
         self.assertIn('y1 attempt 1 excluded: playing: rateMismatch', text)
 
     def test_write_saves_the_table_next_to_the_results(self):
@@ -159,28 +165,62 @@ class Table(unittest.TestCase):
         by_key = {tuple(row.split(' | ')[0:2]): row for row in rows}
         self.assertEqual(
             by_key[('| YouTube', 'unrun')],
-            '| YouTube | unrun | 0/2 | - | - | - | - | 0 | 未运行 |',
+            '| YouTube | unrun | 0/2 | - | - | - | - | 0 | - | 未运行 |',
         )
         self.assertEqual(
             by_key[('| YouTube', 'ad')],
-            '| YouTube | ad | 0/2 | - | - | - | - | 0 | 播放广告 |',
+            '| YouTube | ad | 0/2 | - | - | - | - | 0 | - | 播放广告 |',
         )
         self.assertEqual(
             by_key[('| X', 'ad')],
-            '| X | ad | 0/1 | - | - | - | - | 0 | 未运行 |',
+            '| X | ad | 0/1 | - | - | - | - | 0 | - | 未运行 |',
         )
         self.assertEqual(
             by_key[('| YouTube', 'mixed')],
-            '| YouTube | mixed | 0/2 | - | - | - | - | 0 | 无有效样本 |',
+            '| YouTube | mixed | 0/2 | - | - | - | - | 0 | - | 无有效样本 |',
         )
         self.assertIn(
-            '| - | - | 0 (部分缺失) | 部分用例未运行；播放 loading 无字幕状态；Provider p90 缺少 trace |',
+            '| - | - | 0 (部分缺失) | - | 部分用例未运行；播放 loading 无字幕状态；Provider p90 缺少 trace；Invalid 率缺少 trace |',
             by_key[('| YouTube', 'empty')],
         )
         self.assertIn(
-            '| - | 0 | Provider p90 无成功样本 |',
+            '| - | 0 | - | Provider p90 无成功样本；Invalid 率无已完成回复 |',
             by_key[('| X', 'empty')],
         )
+
+    def test_invalid_rate_pools_and_deduplicates_completed_replies_across_phases(self):
+        cases = [case('y1', 'https://www.youtube.com/watch?v=a', 1), case('y2', 'https://www.youtube.com/watch?v=b', 2)]
+        output = Output(self.root, cases)
+        output.run(cases[0], phase_files={
+            'opening': {
+                'batches': [
+                    {'id': 1, 'queued': 100, 'sent': True, 'result': 'ok', 'roundTrip': 1.0},
+                    {'id': 2, 'queued': 200, 'sent': True, 'result': 'invalid', 'roundTrip': 1.2},
+                    {'id': 3, 'queued': 300, 'sent': False, 'result': 'aborted', 'roundTrip': None},
+                ],
+            },
+            'landing': {
+                'batches': [
+                    {'id': 4, 'queued': 400, 'sent': True, 'result': None, 'roundTrip': None},
+                    {'id': 5, 'queued': 500, 'sent': True, 'result': 'timeout', 'roundTrip': 10.0},
+                ],
+            },
+            'playing': {
+                'batches': [
+                    {'id': 4, 'queued': 400, 'sent': True, 'result': 'invalid', 'roundTrip': 2.0},
+                    {'id': 6, 'queued': 600, 'sent': True, 'result': None, 'roundTrip': None},
+                ],
+            },
+        })
+        output.run(cases[1], phase_files={
+            'opening': {'batches': [{'id': 1, 'queued': 10, 'sent': True, 'result': 'ok', 'roundTrip': 1.0}]},
+            'landing': {'batches': [{'id': 2, 'queued': 20, 'sent': True, 'result': 'aborted', 'roundTrip': None}]},
+            'playing': {'batches': [{'id': 3, 'queued': 30, 'sent': True, 'result': 'ok', 'roundTrip': 1.5}]},
+        })
+        _, row = self.rows(report.report(self.root))
+        # y1 completed: id1(ok), id2(invalid), id4(deduped -> invalid) => 2/3
+        # y2 completed: id1(ok), id3(ok) => 0/2; pooled => 2/5 = 40.00%
+        self.assertIn('| 1 | 40.00% (2/5) | - |', row)
 
 
 if __name__ == '__main__':

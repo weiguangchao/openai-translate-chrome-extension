@@ -57,6 +57,13 @@ def loading_share(stats):
     return loading / (loading + ready) if loading + ready > 0 else None
 
 
+def invalid_rate(stats):
+    results = stats.get('batches', {}).get('results', {})
+    invalid, ok = results.get('invalid', 0), results.get('ok', 0)
+    total = ok + invalid
+    return invalid / total if total > 0 else None
+
+
 def metrics(traces, rate):
     opening, landing, playing = [traces.get(phase, {}).get('stats', {}) for phase in PHASES]
     batches = playing.get('batches', {})
@@ -69,6 +76,7 @@ def metrics(traces, rate):
         'providerP50': batches.get('p50') if measured else None,
         'providerP90': batches.get('p90') if measured else None,
         'providerSamples': measured,
+        'invalidRate': invalid_rate(playing),
         'providerResults': batches.get('results', {}),
     }
 
