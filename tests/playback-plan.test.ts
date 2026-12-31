@@ -75,7 +75,7 @@ describe("playback plan", () => {
       ["Cue 3"],
       ["Cue 4"],
       ["Cue 5"],
-      ["Cue 6", "Cue 7", "Cue 8", "Cue 9", "Cue 10"],
+      ["Cue 6", "Cue 7", "Cue 8"],
     ]);
     expect(requests.slice(0, 6).map((request) => request.atRisk)).toStrictEqual(
       [true, true, true, true, true, false]
@@ -155,7 +155,12 @@ describe("playback plan", () => {
       planSentenceCap
     );
     expect(
-      dense.every((request) => request.cues.length === translationBatchLimit)
+      dense.every((request) => request.cues.length <= translationBatchLimit)
+    ).toBeTruthy();
+    expect(
+      dense
+        .slice(0, -1)
+        .every((request) => request.cues.length === translationBatchLimit)
     ).toBeTruthy();
     const spoken = planPlayback({
       time: 0,
@@ -169,6 +174,7 @@ describe("playback plan", () => {
     expect(texts(spoken)).toStrictEqual([
       ["Cue 1", "Cue 2", "Cue 3"],
       ["Long"],
+      ["After Cue 1", "After Cue 2", "After Cue 3"],
     ]);
   });
 

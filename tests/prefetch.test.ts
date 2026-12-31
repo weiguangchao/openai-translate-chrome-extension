@@ -507,8 +507,8 @@ describe("prefetch", () => {
     await vi.advanceTimersByTimeAsync(0);
     const opening = [
       ["Cue 1."],
-      ["Cue 2.", "Cue 3.", "Cue 4.", "Cue 5.", "Cue 6."],
-      ["Cue 7.", "Cue 8.", "Cue 9.", "Cue 10.", "Cue 11."],
+      ["Cue 2.", "Cue 3.", "Cue 4."],
+      ["Cue 5.", "Cue 6.", "Cue 7."],
     ];
     expect(requested).toStrictEqual(opening);
     Object.defineProperty(video, "seeking", {

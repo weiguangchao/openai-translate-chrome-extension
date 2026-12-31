@@ -141,22 +141,35 @@ describe("OpenAI-compatible provider contract", () => {
         send: async (text: string) => await translate(config(), text),
         reply: "  保留字幕中的变量。  ",
         result: "保留字幕中的变量。",
-        instructions:
-          /^You are a professional native Simplified Chinese translator\./u,
+        instructions: /^Translate into natural, accurate Simplified Chinese,/u,
         titled: false,
+        multiItem: false,
         user: (text: string) => `Translate to Simplified Chinese:\n\n${text}`,
       },
       {
-        name: "translateCaptionBatch",
+        name: "translateCaptionBatch (single)",
         send: async (text: string) =>
           await translateCaptionBatch(config(), [text]),
-        reply: "[[p0]]\n保留字幕中的变量。",
+        reply: "  保留字幕中的变量。  ",
         result: ["保留字幕中的变量。"],
         instructions:
-          /^You are a professional native Simplified Chinese translator\.[\s\S]*Video title/u,
+          /^Translate into natural, accurate Simplified Chinese,[\s\S]*Page title: Video title$/u,
         titled: true,
+        multiItem: false,
+        user: (text: string) => `Translate to Simplified Chinese:\n\n${text}`,
+      },
+      {
+        name: "translateCaptionBatch (multi)",
+        send: async (text: string) =>
+          await translateCaptionBatch(config(), [text, "Second"]),
+        reply: JSON.stringify({ "0": "保留字幕中的变量。", "1": "第二条" }),
+        result: ["保留字幕中的变量。", "第二条"],
+        instructions:
+          /^Translate into natural, accurate Simplified Chinese,[\s\S]*Page title: Video title[\s\S]*JSON object/u,
+        titled: true,
+        multiItem: true,
         user: (text: string) =>
-          `Translate to Simplified Chinese:\n\n[[p0]]\n${text}\n[[source_end]]`,
+          `Translate to Simplified Chinese:\n\n${JSON.stringify({ "0": text, "1": "Second" })}`,
       },
     ]) {
       const fetch = vi
@@ -214,7 +227,8 @@ describe("OpenAI-compatible provider contract", () => {
       expect({
         first,
         second,
-        titled: first.content.includes("titled"),
+        titled: first.content.includes("Page title:"),
+        multiItem: first.content.includes("JSON object"),
         forbidden: ["prompt", "response_format", "temperature"].filter(
           (key) => key in body
         ),
@@ -222,6 +236,7 @@ describe("OpenAI-compatible provider contract", () => {
         first: { role: "system", content: first.content },
         second: { role: "user", content: row.user(text) },
         titled: row.titled,
+        multiItem: row.multiItem,
         forbidden: [],
       });
     }

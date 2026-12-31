@@ -79,7 +79,7 @@ def load_plan(path):
         if (host == 'youtu.be' or host == 'youtube.com' or host.endswith('.youtube.com')) and not isinstance(media.get('captions'), str):
             raise ValueError(f'{name}: YouTube measurements need an explicit media.captions language')
     thresholds = plan.get('thresholds', {})
-    allowed = {'waitAfterOpening', 'waitAfterSeeking', 'loadingAfterSeeking', 'loadingWhilePlaying', 'providerP50', 'providerP90'}
+    allowed = {'waitAfterOpening', 'waitAfterSeeking', 'loadingAfterSeeking', 'loadingWhilePlaying', 'providerP50', 'providerP90', 'invalidRate'}
     if not isinstance(thresholds, dict) or set(thresholds) - allowed or any(not number(n) or n < 0 for n in thresholds.values()):
         raise ValueError('thresholds need nonnegative metric maxima')
     return {**plan, 'durations': durations, 'thresholds': thresholds}

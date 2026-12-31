@@ -38,11 +38,30 @@ export const requestedTexts = (init: RequestInit): string[] => {
   ) {
     throw new Error("Expected user message content");
   }
-  return [
-    ...second.content.matchAll(
-      /^\[\[p\d+\]\]\n(?<text>[\s\S]*?)(?=^\[\[(?:p\d+|source_end)\]\]$)/gmu
-    ),
-  ].map((match) => required(match.groups?.text, "caption text").trim());
+  const payload = second.content
+    .replace(/^Translate to [^:]+:\n\n/u, "")
+    .trim();
+  if (payload.startsWith("{")) {
+    const parsedBatch: unknown = JSON.parse(payload);
+    if (
+      parsedBatch !== null &&
+      typeof parsedBatch === "object" &&
+      !Array.isArray(parsedBatch)
+    ) {
+      return (
+        Object.entries(parsedBatch)
+          // oxlint-disable-next-line unicorn/no-array-sort -- tsconfig lib is ES2022 without Array#toSorted
+          .sort(([left], [right]) => Number(left) - Number(right))
+          .map(([, text]) =>
+            required(
+              typeof text === "string" ? text : undefined,
+              "caption text"
+            )
+          )
+      );
+    }
+  }
+  return [payload];
 };
 
 export const providerReply = (
@@ -53,18 +72,18 @@ export const providerReply = (
     choices: [
       {
         message: {
-          content: texts
-            .map((text, index) => `[[p${index}]]\n${translate(text)}`)
-            .join("\n"),
+          content:
+            texts.length === 1
+              ? translate(texts[0])
+              : JSON.stringify(
+                  Object.fromEntries(
+                    texts.map((text, index) => [String(index), translate(text)])
+                  )
+                ),
         },
       },
     ],
   });
 
-export const translationReply = (
-  content: string,
-  envelope = true
-): Response => {
-  const body = envelope ? `[[p0]]\n${content}` : content;
-  return Response.json({ choices: [{ message: { content: body } }] });
-};
+export const translationReply = (content: string): Response =>
+  Response.json({ choices: [{ message: { content } }] });

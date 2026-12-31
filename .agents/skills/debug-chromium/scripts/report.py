@@ -3,7 +3,9 @@
 
 Each build/platform row uses one timing-valid attempt per planned case. Waits are medians of
 per-run viewer seconds; playing loading sums rate-converted seconds before dividing; Provider p90
-is nearest-rank over every pooled successful round trip. Unavailable values never become zero.
+is nearest-rank over every pooled successful round trip; invalid rate pools deduplicated invalid
+batches over completed (ok + invalid) replies across opening, landing, and playing before
+dividing. Unavailable values never become zero.
 """
 import argparse
 import json
@@ -12,7 +14,7 @@ import sys
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from verify import assess
+from verify import PHASES, assess
 from worker_trace import nearest_rank
 
 EMPTY = '-'
@@ -33,7 +35,7 @@ ISSUE_REASONS = {
 }
 HEADER = [
     '平台', '有效组数', '打开等待中位数 s', '跳转等待中位数 s', '播放 loading',
-    'Provider p90 s', '成功样本', '备注',
+    'Provider p90 s', '成功样本', 'Invalid 率', '备注',
 ]
 
 
@@ -44,6 +46,51 @@ def platform(url):
     if host in ('x.com', 'twitter.com') or host.endswith(('.x.com', '.twitter.com')):
         return 'X'
     return host or url
+
+
+def load_phases(folder):
+    loaded, missing = {}, []
+    for phase in PHASES:
+        saved = folder / f'{phase}.json'
+        if not saved.exists():
+            missing.append(phase)
+        else:
+            loaded[phase] = json.loads(saved.read_text())
+    return loaded, missing
+
+
+def batch_key(batch):
+    if 'id' in batch and 'queued' in batch:
+        return (batch['id'], batch['queued'])
+    if 'id' in batch:
+        return ('id', batch['id'])
+    return None
+
+
+def was_sent(batch):
+    if 'sent' in batch:
+        return bool(batch['sent'])
+    return batch.get('wait') is not None or batch.get('result') in ('ok', 'invalid')
+
+
+def invalid_batches(phases):
+    seen, ordered = {}, []
+    for phase in PHASES:
+        for batch in phases[phase].get('batches', []):
+            key = batch_key(batch)
+            if key is None:
+                ordered.append(dict(batch))
+            elif key in seen:
+                merged = seen[key]
+                for field, value in batch.items():
+                    if value is not None and not (field == 'sent' and value is False and merged.get('sent')):
+                        merged[field] = value
+            else:
+                merged = dict(batch)
+                seen[key] = merged
+                ordered.append(merged)
+    completed = [batch for batch in ordered if was_sent(batch) and batch.get('result') in ('ok', 'invalid')]
+    return sum(batch.get('result') == 'invalid' for batch in completed), len(completed)
 
 
 def round_trips(folder):
@@ -85,8 +132,15 @@ def median_cell(values, planned):
     return f'{seconds(statistics.median(available))} ({len(available)}/{planned})'
 
 
+def ratio_cell(numerator, denominator, missing):
+    if denominator <= 0:
+        return EMPTY
+    return f'{100 * numerator / denominator:.2f}% ({numerator}/{denominator})' + (' (部分缺失)' if missing else '')
+
+
 def build_remarks(chosen, unrun_cases, failed_cases, missing_case_issues, tried_total,
-                  opening, landing, loading, ready, p90, trips_missing):
+                  opening, landing, loading, ready, p90, trips_missing,
+                  completed_req, invalid_missing):
     if not chosen:
         return row_unavailable_reason(tried_total, missing_case_issues)
     remarks = []
@@ -109,6 +163,8 @@ def build_remarks(chosen, unrun_cases, failed_cases, missing_case_issues, tried_
         remarks.append('播放 loading 无字幕状态')
     if p90 is None:
         remarks.append('Provider p90 缺少 trace' if trips_missing else 'Provider p90 无成功样本')
+    if completed_req <= 0:
+        remarks.append('Invalid 率缺少 trace' if invalid_missing else 'Invalid 率无已完成回复')
     return '；'.join(remarks) if remarks else EMPTY
 
 
@@ -123,7 +179,8 @@ def report(output):
             cases = [case for case in plan['cases'] if platform(case['url']) == place]
             chosen, opening, landing, durations = [], [], [], []
             loading = ready = 0.0
-            trips_missing = False
+            invalid_req = completed_req = 0
+            trips_missing = invalid_missing = False
             tried_total = unrun_cases = failed_cases = 0
             missing_case_issues = []
             for case in cases:
@@ -162,17 +219,28 @@ def report(output):
                     notes.append(f"{build} {case['name']}: playing.json missing, Provider durations unavailable")
                 else:
                     durations.extend(trips)
+                phases, missing_phases = load_phases(used['folder'])
+                if missing_phases:
+                    invalid_missing = True
+                    missing_files = ', '.join(f'{phase}.json' for phase in missing_phases)
+                    notes.append(f"{build} {case['name']}: {missing_files} missing, invalid rate unavailable")
+                else:
+                    inv_counts = invalid_batches(phases)
+                    invalid_req += inv_counts[0]
+                    completed_req += inv_counts[1]
             planned = len(cases)
             share = f'{100 * loading / (loading + ready):.2f}%' if chosen and loading + ready > 0 else EMPTY
             p90 = nearest_rank(durations, 0.9)
             remark = build_remarks(
                 chosen, unrun_cases, failed_cases, missing_case_issues, tried_total,
                 opening, landing, loading, ready, p90, trips_missing,
+                completed_req, invalid_missing,
             )
             rows.append([place, *([build] if len(builds) > 1 else []), f'{len(chosen)}/{planned}',
                          median_cell(opening, planned), median_cell(landing, planned), share,
                          seconds(p90) if p90 is not None else EMPTY,
                          str(len(durations)) + (' (部分缺失)' if trips_missing else ''),
+                         ratio_cell(invalid_req, completed_req, invalid_missing),
                          remark])
     header = HEADER[:1] + (['构建'] if len(builds) > 1 else []) + HEADER[1:]
     rates = sorted({case['rate'] for case in plan['cases']})
